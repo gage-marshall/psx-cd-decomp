@@ -119,7 +119,7 @@ err_id          equ     $BD
 err_seek        equ     $BE
 err_code        equ     $BF
 
-; --- extended: 100 bytes referenced ---
+; --- extended: 101 bytes referenced ---
 toc_table       equ     $0100
 toc_entry_hi    equ     $0101
 peak_value      equ     $0102
@@ -164,6 +164,7 @@ cmd_param1      equ     $01E2
 cmd_param2      equ     $01E3
 cmd_param3      equ     $01E4
 cmd_param4      equ     $01E5
+dead_focus_arg  equ     $01E9
 loc_min         equ     $01ED
 loc_sec         equ     $01EE
 loc_frame       equ     $01EF

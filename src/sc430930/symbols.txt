@@ -531,12 +531,6 @@
 ;      2  command complete  5  error
 ;      3  acknowledge
 ;===========================================================================
-3F86  host_int1
-3F8F  host_int2
-3F98  host_int3
-3FA1  host_int4
-3FAA  host_int5
-3FB3  host_int_raise       ; host_int_code AND $07 -> decoder reg $16
 00B9  host_int_code
 
 ; --- servo configuration helpers -----------------------------------------
@@ -843,3 +837,11 @@
 01E9  dead_focus_arg       ; read by dead_servo_wait; nothing ever writes it
 3997  str_of_europe        ; "(Europe)" - fragment 5 for the PAL images
 39B1  str_of_japan         ; "Inc."     - fragment 5 for the NTSC:J images
+
+# --- host interrupt raisers, by the code each writes (tools/hostint.py) ---
+3F86  host_int1
+3F8F  host_int2
+3F98  host_int3
+3FA1  host_int4
+3FAA  host_int5
+3FB3  host_int_raise

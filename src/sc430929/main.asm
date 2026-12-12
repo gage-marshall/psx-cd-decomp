@@ -222,11 +222,40 @@ clear_ram_loop3:
 
 clear_ram_ret:
                 rts
-                db      $4F,$AE,$80,$5A,$2B,$04,$E7,$40
-                db      $20,$F9,$AE,$FF,$D7,$01,$00,$5A
-                db      $27,$05,$D7,$01,$00,$20,$F8,$C7
-                db      $01,$00,$AE,$2F,$D7,$02,$00,$5A
-                db      $2B,$05,$D7,$02,$00,$20,$F8,$81
+
+dead_clear_ram:
+                clra
+                ldx     #$80
+
+dead_clear_ram_loop1:
+                decx
+                bmi     dead_clear_ram_step1
+                sta     drive_flags,x
+                bra     dead_clear_ram_loop1
+
+dead_clear_ram_step1:
+                ldx     #$FF
+                sta     toc_table,x
+
+dead_clear_ram_loop2:
+                decx
+                beq     dead_clear_ram_step2
+                sta     toc_table,x
+                bra     dead_clear_ram_loop2
+
+dead_clear_ram_step2:
+                sta     toc_table
+                ldx     #$2F
+                sta     resp_buf,x
+
+dead_clear_ram_loop3:
+                decx
+                bmi     dead_clear_ram_ret
+                sta     resp_buf,x
+                bra     dead_clear_ram_loop3
+
+dead_clear_ram_ret:
+                rts
 
 ;==========================================================================
 ;  Sled move voltage $9
@@ -1692,14 +1721,45 @@ toc_read_step37:
                 lda     #$01
                 sta     recovery_code
                 jmp     dec_ctrl_set20
-                db      $B6,$5D,$CD,$42,$DE,$97,$CD,$1A
-                db      $42,$B7,$8C,$A6,$08,$B7,$8A,$A6
-                db      $CA,$B7,$8B,$CD,$1C,$32,$B6,$8B
-                db      $B7,$89,$B6,$7F,$CD,$42,$DE,$5F
-                db      $5C,$B0,$89,$24,$FB,$5A,$07,$42
-                db      $07,$A3,$01,$25,$0B,$06,$42,$01
-                db      $5C,$BF,$7C,$3F,$7B,$CC,$1B,$49
-                db      $BE,$7F,$CC,$18,$C8
+
+dead_1967:
+                lda     read_min
+                jsr     bcd_to_bin
+                tax
+                jsr     seek_time_lookup
+                sta     arg_b1
+                lda     #$08
+                sta     servo_tmp
+                lda     #$CA
+                sta     arg_b0
+                jsr     divide
+                lda     arg_b0
+                sta     servo_arg1
+                lda     seek_dist_frame
+                jsr     bcd_to_bin
+                clrx
+
+dead_1967_loop:
+                incx
+                sub     servo_arg1
+                bcc     dead_1967_loop
+                decx
+                brclr   3,seek_flags,dead_1967_step1
+                cpx     #$01
+                bcs     dead_1967_step3
+                brset   3,seek_flags,dead_1967_step2
+
+dead_1967_step1:
+                incx
+
+dead_1967_step2:
+                stx     sector_lo
+                clr     sector_hi
+                jmp     seek_execute_tail1
+
+dead_1967_step3:
+                ldx     seek_dist_frame
+                jmp     toc_read_tail1
 
 ;==========================================================================
 ;  Time within the track
@@ -1759,7 +1819,10 @@ set_bound_flag:
 set_bound_flag_step:
                 bclr    3,seek_flags
                 rts
-                db      $C6,$02,$20,$20,$02
+
+dead_pos_load:
+                lda     last_min
+                bra     dead_pos_load_tail
 
 ;==========================================================================
 ;  MSF to a sector count
@@ -1773,6 +1836,8 @@ set_bound_flag_step:
 ;==========================================================================
 msf_to_sectors:
                 lda     subq_amin
+
+dead_pos_load_tail:
                 clr     sector_hi
                 clr     sector_lo
                 jsr     bcd_to_bin
@@ -2295,7 +2360,10 @@ timer_task_64_step:
 
 timer_task_64_ret:
                 rts
-                db      $CC,$29,$7F,$CC,$29,$90
+
+dead_track_table:
+                jmp     dead_track_table_tail
+                db      $CC,$29,$90
 
 ;==========================================================================
 ;  The lid switch
@@ -3590,10 +3658,23 @@ timer_task_72:
 
 timer_task_72_ret:
                 rts
-                db      $0F,$40,$1A,$0D,$50,$17,$01,$B1
-                db      $14,$B6,$6C,$A1,$0A,$25,$0E,$18
-                db      $B7,$CD,$3F,$07,$AE,$0A,$BF,$04
-                db      $A6,$01,$CD,$3F,$D0,$81
+
+dead_23AC:
+                brclr   7,drive_flags,dead_23AC_ret
+                brclr   6,subq_ctladr,dead_23AC_ret
+                brclr   0,dec_reg01,dead_23AC_ret
+                lda     seq_step
+                cmp     #$0A
+                bcs     dead_23AC_ret
+                bset    4,dec_ctrl
+                jsr     set_mode_cdrom
+                ldx     #$0A
+                stx     PORTE
+                lda     #$01
+                jsr     dec_write
+
+dead_23AC_ret:
+                rts
 
 ;==========================================================================
 ;  Watch for the playing steps
@@ -4392,20 +4473,73 @@ timer_task_010F:
 
 timer_task_010F_ret:
                 rts
-                db      $A6,$EE,$CD,$42,$28,$A6,$20,$CD
-                db      $42,$28,$AE,$64,$CD,$40,$8D,$CD
-                db      $41,$03,$A6,$13,$CD,$42,$28,$A6
-                db      $31,$CD,$42,$28,$CD,$28,$1F,$B6
-                db      $8F,$AB,$30,$CD,$42,$28,$CD,$42
-                db      $07,$CD,$42,$28,$A6,$25,$CD,$42
-                db      $28,$81,$19,$40,$A6,$20,$B7,$88
-                db      $B7,$8A,$A6,$00,$B7,$89,$B7,$8B
-                db      $C6,$01,$E9,$AB,$30,$CD,$42,$28
-                db      $0F,$01,$10,$B6,$8B,$26,$0A,$3A
-                db      $8B,$B6,$8A,$27,$18,$3A,$8A,$20
-                db      $02,$3A,$8B,$B6,$89,$26,$0A,$3A
-                db      $89,$B6,$88,$27,$0A,$3A,$88,$20
-                db      $DF,$3A,$89,$20,$DB,$18,$40,$81
+
+dead_27ED:
+                lda     #$EE
+                jsr     servo_send
+                lda     #$20
+                jsr     servo_send
+                ldx     #$64
+                jsr     wait_ticks
+                jsr     autogain_setup_b
+                lda     #$13
+                jsr     servo_send
+                lda     #$31
+                jsr     servo_send
+                jsr     sub_281F
+                lda     arg_index
+                add     #$30
+                jsr     servo_send
+                jsr     clv_mode_pick
+                jsr     servo_send
+                lda     #$25
+                jsr     servo_send
+                rts
+
+; 1 caller(s)
+sub_281F:
+                bclr    4,drive_flags
+                lda     #$20
+                sta     servo_arg0
+                sta     servo_tmp
+                lda     #$00
+                sta     servo_arg1
+                sta     arg_b0
+                lda     dead_focus_arg
+                add     #$30
+                jsr     servo_send
+
+sub_281F_loop:
+                brclr   7,PORTB,sub_281F_step2
+                lda     arg_b0
+                bne     sub_281F_step1
+                dec     arg_b0
+                lda     servo_tmp
+                beq     sub_281F_step4
+                dec     servo_tmp
+                bra     sub_281F_step2
+
+sub_281F_step1:
+                dec     arg_b0
+
+sub_281F_step2:
+                lda     servo_arg1
+                bne     sub_281F_step3
+                dec     servo_arg1
+                lda     servo_arg0
+                beq     sub_281F_ret
+                dec     servo_arg0
+                bra     sub_281F_loop
+
+sub_281F_step3:
+                dec     servo_arg1
+                bra     sub_281F_loop
+
+sub_281F_step4:
+                bset    4,drive_flags
+
+sub_281F_ret:
+                rts
 
 ;==========================================================================
 ;  Countdown task
@@ -4678,14 +4812,42 @@ status_clear_active:
                 bclr    6,status
                 bclr    7,status
                 rts
-                db      $01,$43,$0B,$C6,$02,$11,$CD,$42
-                db      $D1,$AE,$00,$CC,$29,$BA,$A6,$01
-                db      $81,$0B,$6D,$03,$02,$42,$20,$05
-                db      $6D,$39,$C6,$02,$11,$A1,$AA,$27
-                db      $19,$C6,$02,$13,$26,$11,$C6,$02
-                db      $14,$26,$0C,$C6,$02,$12,$26,$07
-                db      $C6,$02,$11,$26,$02,$20,$1C,$C6
-                db      $02,$11,$5F
+
+dead_track_table_tail:
+                brclr   0,audio_flags,status_clear_active_step
+                lda     pos_tno
+                jsr     bcd_inc
+                ldx     #$00
+                jmp     set_track_range
+
+status_clear_active_step:
+                lda     #$01
+                rts
+
+dead_track_check:
+                brclr   5,drive_state,dead_track_check_step1
+                brset   1,seek_flags,dead_track_check_step2
+
+dead_track_check_step1:
+                brclr   2,drive_state,dead_29D2
+                lda     pos_tno
+                cmp     #$AA
+                beq     dead_track_check_step3
+                lda     pos_tmin
+                bne     dead_track_check_step2
+                lda     pos_tsec
+                bne     dead_track_check_step2
+                lda     pos_index
+                bne     dead_track_check_step2
+                lda     pos_tno
+                bne     dead_track_check_step2
+                bra     dead_29D2
+
+dead_track_check_step2:
+                lda     pos_tno
+
+dead_track_check_step3:
+                clrx
 
 ;==========================================================================
 ;  Set the track bounds
@@ -4707,11 +4869,28 @@ set_track_range_step:
                 sta     drive_state
                 jsr     track_seek_setup
                 rts
-                db      $01,$43,$14,$C6,$01,$C6,$B1,$51
-                db      $26,$05,$C6,$01,$C6,$20,$05,$B6
-                db      $51,$CD,$42,$D8,$5F,$20,$D1,$C6
-                db      $01,$F9,$CD,$42,$D1,$C7,$01,$F9
-                db      $81
+
+dead_29D2:
+                brclr   0,audio_flags,dead_29D2_step3
+                lda     toc_first_track
+                cmp     subq_tno
+                bne     dead_29D2_step1
+                lda     toc_first_track
+                bra     dead_29D2_step2
+
+dead_29D2_step1:
+                lda     subq_tno
+                jsr     dead_42D8
+
+dead_29D2_step2:
+                clrx
+                bra     set_track_range
+
+dead_29D2_step3:
+                lda     track_lo
+                jsr     bcd_inc
+                sta     track_lo
+                rts
 
 ;==========================================================================
 ;  Approaching the lead-out
@@ -6745,7 +6924,7 @@ spindle_mode:
                 lda     #$05
 
 ;--- dispatch table, 9 entries ---------------------------------------
-tbl_340A:
+tbl_test_family:
                 jmp     send_error
 cmd_test_tail1:
                 jmp     test_servo_raw
@@ -7267,9 +7446,17 @@ test_family_5x_loop:
                 cpx     #$03
                 bcs     test_family_5x_loop
                 jmp     cmd_complete_step
-                db      $9B,$10,$3E,$AE,$06,$BF,$00,$11
-                db      $3E,$9A,$81,$9B,$10,$3E,$AE,$00
-                db      $BF,$00,$11,$3E,$9A,$81
+
+dead_porta_dir6:
+                sei
+                bset    0,SYSCTL
+                ldx     #$06
+                stx     PORTA
+                bclr    0,SYSCTL
+                cli
+                rts
+                db      $9B,$10,$3E,$AE,$00,$BF,$00,$11
+                db      $3E,$9A,$81
 
 ;==========================================================================
 ;  Test family $6X
@@ -7795,9 +7982,41 @@ str_entertainment:
                 db      $45,$6E,$74,$65,$72,$74,$61,$69
                 db      $6E,$6D,$65,$6E,$74,$6F,$66,$20
                 db      $41,$6D,$65,$72,$69,$63,$61,$09
-                db      $09,$3B,$66,$6F,$72,$20,$4E,$6F
-                db      $72,$74,$68,$20,$41,$6D,$65,$72
-                db      $69,$63,$61,$20,$61,$72,$65,$61
+                db      $09
+
+;==========================================================================
+;  The region table, and three labels nothing reads
+;  ------------------------------------------------
+;  The five unlock fragments are the start of a longer block, and the rest of
+;  it is the other two regions' fifth fragments, each introduced by a label
+;  naming the region it belongs to:
+;
+;      $3950  "Licensed by" "Sony" "Computer" "Entertainment" "of America"
+;      $397E  09 09
+;      $3980  ";for North America area"   then  "(Europe)"   at $3997
+;      $399F  09 09
+;      $39A1  ";for Europe area"          then  "Inc."       at $39B1
+;      $39B5  09 09 09
+;      $39B8  ";for Japan area"
+;
+;  So the three ";for ... area" strings are labels for the three variants of
+;  fragment 5, and the separators are tab characters.  In this image only
+;  "of America" is referenced; "(Europe)" and "Inc." are the PAL and Japanese
+;  fragments, live in those images and dead here, and none of the three labels
+;  is read by anything in any image.
+;
+;  A semicolon starting each label, tabs between the groups, and the whole
+;  thing sitting in the middle of a string table is hard to read as anything
+;  but assembler source that was assembled as data rather than treated as
+;  comment - the author labelling the three alternatives for whoever next had
+;  to pick one, in a form the assembler took literally.  That is an inference
+;  about how the bytes got there and not something they prove; what they do
+;  establish is the layout above, and that the labels are never read.
+;==========================================================================
+str_note_america:
+                db      $3B,$66,$6F,$72,$20,$4E,$6F,$72
+                db      $74,$68,$20,$41,$6D,$65,$72,$69
+                db      $63,$61,$20,$61,$72,$65,$61
 
 ;==========================================================================
 ;  "of America" - fragment 5, and the region-specific one
@@ -7824,11 +8043,18 @@ str_entertainment:
 ;==========================================================================
 str_of_area:
                 db      $28,$45,$75,$72,$6F,$70,$65,$29
-                db      $09,$09,$3B,$66,$6F,$72,$20,$45
-                db      $75,$72,$6F,$70,$65,$20,$61,$72
-                db      $65,$61,$49,$6E,$63,$2E,$09,$09
-                db      $09,$3B,$66,$6F,$72,$20,$4A,$61
-                db      $70,$61,$6E,$20,$61,$72,$65,$61
+                db      $09,$09
+
+str_note_europe:
+                db      $3B,$66,$6F,$72,$20,$45,$75,$72
+                db      $6F,$70,$65,$20,$61,$72,$65,$61
+
+str_of_japan:
+                db      $49,$6E,$63,$2E,$09,$09,$09
+
+str_note_japan:
+                db      $3B,$66,$6F,$72,$20,$4A,$61,$70
+                db      $61,$6E,$20,$61,$72,$65,$61
 
 ;==========================================================================
 ;  Commands $50-$57
@@ -9342,8 +9568,18 @@ spi_read_bitbang_step2:
                 sta     SPCR
                 lda     servo_arg0
                 rts
-                db      $AE,$01,$20,$08,$AE,$06,$20,$04
-                db      $AE,$FF,$20,$00
+
+dead_wait1:
+                ldx     #$01
+                bra     wait_ticks
+
+dead_wait6:
+                ldx     #$06
+                bra     wait_ticks
+
+dead_wait255:
+                ldx     #$FF
+                bra     wait_ticks
 
 ;==========================================================================
 ;  Spin for a while
@@ -9952,7 +10188,12 @@ bcd_inc:
                 adc     #$00
                 jsr     bcd_adjust
                 rts
-                db      $AE,$01,$CD,$40,$21,$81
+
+; 1 caller(s)
+dead_42D8:
+                ldx     #$01
+                jsr     bcd_sub
+                rts
 
 ;==========================================================================
 ;  BCD to binary
@@ -9978,15 +10219,81 @@ bcd_to_bin:
                 add     bcd_tmp
                 ldx     bcd_savex
                 rts
-                db      $CF,$01,$FC,$AE,$00,$A1,$63,$23
-                db      $06,$A0,$C8,$24,$02,$AB,$64,$44
-                db      $56,$44,$56,$44,$56,$A0,$0A,$24
-                db      $02,$AB,$0A,$59,$49,$A0,$0A,$24
-                db      $02,$AB,$0A,$59,$49,$A0,$0A,$24
-                db      $02,$AB,$0A,$59,$49,$A0,$0A,$24
-                db      $02,$AB,$0A,$59,$58,$58,$58,$58
-                db      $CF,$01,$FB,$AA,$F0,$C8,$01,$FB
-                db      $CE,$01,$FC,$81
+
+;==========================================================================
+;  Dead:  the inverse of bcd_to_bin
+;  -------------------------
+;  Sixty-eight bytes, the inverse of bcd_to_bin, and nothing reaches them.  No
+;  instruction anywhere targets the range, no extended or indexed operand
+;  addresses it, no vector points at it, and the sweep never decodes a byte of
+;  it.  Forty-six 16-bit words elsewhere in the ROM happen to equal addresses
+;  inside it, but every one is the operand of an unrelated instruction - about
+;  what coincidence predicts for a 68-byte window.
+;
+;  It decodes cleanly, with no illegal opcodes, as restoring division by ten:
+;  guard the $63 overflow, then four rounds of shift, subtract 10, add back if
+;  it went negative, and rotate the digit into X; finally shift X up and
+;  combine the nibbles with ora #$F0 / eor.
+;
+;  So the ROM carries a matched pair of conversions and calls only one of them.
+;  Nothing ever needed to turn a binary value back into BCD - the firmware
+;  works in BCD throughout and only converts the other way, for the sector
+;  arithmetic in msf_to_sectors.
+;
+;  One of eighteen unreachable blocks; see NOTES.md for the full inventory.
+;==========================================================================
+bin_to_bcd:
+                stx     bcd_savex
+                ldx     #$00
+                cmp     #$63
+                bls     bin_to_bcd_step1
+                sub     #$C8
+                bcc     bin_to_bcd_step1
+                add     #$64
+
+bin_to_bcd_step1:
+                lsra
+                rorx
+                lsra
+                rorx
+                lsra
+                rorx
+                sub     #$0A
+                bcc     bin_to_bcd_step2
+                add     #$0A
+
+bin_to_bcd_step2:
+                rolx
+                rola
+                sub     #$0A
+                bcc     bin_to_bcd_step3
+                add     #$0A
+
+bin_to_bcd_step3:
+                rolx
+                rola
+                sub     #$0A
+                bcc     bin_to_bcd_step4
+                add     #$0A
+
+bin_to_bcd_step4:
+                rolx
+                rola
+                sub     #$0A
+                bcc     bin_to_bcd_step5
+                add     #$0A
+
+bin_to_bcd_step5:
+                rolx
+                lslx
+                lslx
+                lslx
+                lslx
+                stx     bcd_tmp
+                ora     #$F0
+                eor     bcd_tmp
+                ldx     bcd_savex
+                rts
 
 ;==========================================================================
 ;  Compare two MSF values
@@ -10042,11 +10349,31 @@ last_track:
 
 last_track_ret:
                 rts
-                db      $C6,$01,$FA,$0A,$6D,$03,$C6,$02
-                db      $12,$81,$C6,$01,$F9,$0A,$6D,$0A
-                db      $C6,$02,$11,$A1,$AA,$26,$03,$CC
-                db      $43,$54,$81,$A6,$0C,$4A,$26,$FD
-                db      $0E,$01,$02,$98,$81,$99,$81
+
+dead_end_pos:
+                lda     track_hi
+                brset   5,drive_state,dead_end_pos_ret
+                lda     pos_index
+
+dead_end_pos_ret:
+                rts
+                db      $C6,$01,$F9,$0A,$6D,$0A,$C6,$02
+                db      $11,$A1,$AA,$26,$03,$CC,$43,$54
+                db      $81
+
+dead_sens_delay:
+                lda     #$0C
+
+dead_sens_delay_loop:
+                deca
+                bne     dead_sens_delay_loop
+                brset   7,PORTB,dead_sens_delay_step
+                clc
+                rts
+
+dead_sens_delay_step:
+                sec
+                rts
 
 ;==========================================================================
 ;  Is this a real track?

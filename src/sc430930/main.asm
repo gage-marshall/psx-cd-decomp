@@ -1855,7 +1855,16 @@ set_bound_flag:
 set_bound_flag_step:
                 bclr    3,seek_flags
                 rts
-                db      $C6,$02,$20,$20,$02
+
+;==========================================================================
+;  Unreachable: load a position byte and jump into the seek path
+;  -------------------------------------------------------------
+;  Five bytes - `lda $0220` then `bra` into dead_seek_estimate's successor.
+;  Nothing reaches it.
+;==========================================================================
+dead_pos_load:
+                lda     last_min
+                bra     dead_pos_load_tail
 
 ;==========================================================================
 ;  MSF to a sector count
@@ -1869,6 +1878,8 @@ set_bound_flag_step:
 ;==========================================================================
 msf_to_sectors:
                 lda     subq_amin
+
+dead_pos_load_tail:
                 clr     sector_hi
                 clr     sector_lo
                 jsr     bcd_to_bin
@@ -2391,7 +2402,22 @@ timer_task_64_step:
 
 timer_task_64_ret:
                 rts
-                db      $CC,$29,$7F,$CC,$29,$90
+
+;==========================================================================
+;  Unreachable: the two-entry table that keeps two dead blocks dead
+;  ----------------------------------------------------------------
+;  Two `jmp` entries, at dead_track_next and dead_track_check.  This table is
+;  the only thing in the ROM that names either of them, and nothing reaches
+;  the table, so all three are unreachable together - which is why the
+;  reachability walk has to be taken to a fixed point rather than stopped
+;  after one pass.
+;
+;  It is also why a search for routines with no callers does not find dead
+;  code: these two have a caller, and it is dead.
+;==========================================================================
+dead_track_table:
+                jmp     dead_track_next
+                db      $CC,$29,$90
 
 ;==========================================================================
 ;  The lid switch
@@ -12546,10 +12572,31 @@ str_region:
                 db      $45,$6E,$74,$65,$72,$74,$61,$69
                 db      $6E,$6D,$65,$6E,$74,$20,$6F,$66
                 db      $20,$41,$6D,$65,$72,$69,$63,$61
-                db      $CD,$4C,$F0,$A6,$39,$AE,$83,$BF
-                db      $88,$CD,$42,$1D,$CD,$4C,$FC,$B6
-                db      $88,$C7,$02,$30,$B6,$89,$C7,$02
-                db      $31,$81
+
+;==========================================================================
+;  Unreachable: read a servo register back into $0230/$0231
+;  --------------------------------------------------------
+;  Sends command $39 with payload $83 through servo_send24, calls the
+;  bit-banged reader, and stores the two bytes it gets to $0230 and $0231.
+;  Live code stores a readback to $0102-$0104 instead, so this is the older
+;  destination.
+;
+;  It sits immediately after str_region's "...of America", which is what hid
+;  it: the block reads as a continuation of the string table unless you notice
+;  that auth_compare's index stops at $04 and so never reaches this far.
+;==========================================================================
+dead_servo_readback:
+                jsr     avrg_select
+                lda     #$39
+                ldx     #$83
+                stx     servo_arg0
+                jsr     servo_send16
+                jsr     avrg_decode
+                lda     servo_arg0
+                sta     ext_param_buf
+                lda     servo_arg1
+                sta     cal_0
+                rts
 
 ;==========================================================================
 ;  Choose an averaging register

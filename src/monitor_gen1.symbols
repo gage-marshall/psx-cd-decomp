@@ -1,0 +1,44 @@
+# Gen-1 boot ROM, self-test and monitor: $FE00-$FFC3.
+# Byte-identical in 424660, 424666 and 424684.
+00E0  stub                 ; 4-byte subroutine built in RAM by mon_init
+00E0  stub_op              ; its opcode, nudged between sta / lda / eor
+00E1  stub_hi              ; operand, high
+00E2  stub_lo              ; operand, low
+00E4  irq_log              ; shift register: one bit per interrupt taken
+00E5  tmr_hi               ; the value test_timer asked the compare for
+00E6  tmr_lo
+FE00  rx_bit
+FE16  tx_byte
+FE26  bit_delay
+FE28  bit_delay_3
+FE2A  bit_delay_2
+FE2C  bit_delay_1
+FE2F  rx_byte
+FE38  dump_loop
+FE45  boot_download
+FE5F  run_ram
+FE61  addr_next
+FE71  mon_init
+FE81  stub_reload
+FE8C  stub_tpl
+FE90  mon_reset
+FE9B  selftest
+FEC2  clear_scratch
+FECB  test_ports
+FEFF  port_probe
+FF10  port_compare
+FF23  port_write
+FF29  test_fail
+FF2B  test_ram
+FF45  test_timer
+FF70  test_tick
+FF8A  test_checksum
+FF9E  test_irq
+FFB9  pulse
+FFBE  swi_verdict
+FFC3  irq_ack_1
+FFC7  irq_ack_2
+FFCB  irq_ack_3
+FFCD  irq_ack_4
+FFD1  irq_ack_5
+FE2E  bit_delay_0

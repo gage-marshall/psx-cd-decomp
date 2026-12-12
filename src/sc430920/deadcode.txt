@@ -1,0 +1,27 @@
+# Unreachable blocks that are nevertheless valid code,
+# written by tools/portdead.py and re-tested on every
+# build by tools/checkdead.py.
+#
+# Candidates come from the reference image's census,
+# located here by content, and from gaps in this image's
+# own reachability closure that disassemble as code.
+# Every one was then put to tools/audit.py; only the
+# blocks it found unreachable are listed.
+1111-1138  dead_clear_ram
+18B6-18F2  dead_18B6
+192A-192E  dead_pos_load
+1C7C-1C9F  dead_1C7C
+1D70-1D75  dead_1D70
+2159-21A6  dead_2159
+2376-2393  dead_2376
+276E-278D  dead_276E
+2827-285E  dead_2827
+292B-2954  dead_track_check
+296D-298D  dead_296D
+41B9-41BC  dead_wait1
+41BD-41C0  dead_wait6
+43E3-43E8  dead_43E3
+4401-4444  bin_to_bcd
+4468-4471  dead_end_pos
+4483-448E  dead_sens_delay
+4800-481D  dead_4800

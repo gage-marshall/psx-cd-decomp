@@ -1,0 +1,27 @@
+
+# --- names for this image only (applied after the ported symbols) ---
+# $40BE is bcd_sbc's adjust tail, and the routine that starts inside it at
+# $40C2 fills the eight payload bytes porta_bus_task sends.
+40BE  bcd_sbc_adjust
+40C2  porta_bus_queue
+
+# --- the PORTA serial bus (see porta_bus_task) ---
+# $93 holds both halves of the task's state: bit 7 is "request outstanding",
+# the low three bits are the step.  $94-$9B are the eight payload bytes
+# porta_bus_queue fills, and $9C the address they are going to.
+0093  porta_bus_state
+0094  porta_bus_buf0
+0095  porta_bus_buf1
+0096  porta_bus_buf2
+0097  porta_bus_buf3
+0098  porta_bus_buf4
+0099  porta_bus_buf5
+009A  porta_bus_buf6
+009B  porta_bus_buf7
+009C  porta_bus_addr
+
+# --- the licensed-string comparison buffer ---
+# All five unlock_* routines index this with X and compare, so it holds the
+# characters arriving from the disc that the stored strings are checked
+# against.
+023D  unlock_buf

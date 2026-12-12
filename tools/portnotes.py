@@ -10,6 +10,11 @@ Trailing (=ADDR) notes are re-keyed by their offset from the start of the
 routine they sit in, which only holds when the two routines have the same
 instruction stream - so one that cannot be placed is dropped and counted
 rather than guessed at.
+
+A routine the reference does not have gets no commentary this way, so a
+second file holds blocks keyed by name instead of address (--shared): one
+block serves every image carrying that routine, the same arrangement
+src/shared_names.txt uses for the names themselves.
 """
 import sys, os, argparse, bisect
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +35,17 @@ ap = argparse.ArgumentParser()
 ap.add_argument('--from-symbols', required=True)
 ap.add_argument('--to-symbols', required=True)
 ap.add_argument('--notes', required=True)
+ap.add_argument('--image', help='target .bin: validates re-keyed trailing '
+                               'comments land on a real instruction')
+ap.add_argument('--shared', default='src/shared_notes.txt',
+                help='blocks keyed by @name rather than @address, for routines '
+                     'the reference does not have')
 a = ap.parse_args()
+
+code = None
+if a.image:
+    import rom, hc05, match
+    _m, _o, code = match.profile(a.image)
 
 src, dst = load(a.from_symbols), load(a.to_symbols)
 srcname = {v: k for k, v in src.items()}
@@ -71,6 +86,34 @@ for ad in order:
     out.append('')
     moved += 1
 
+# Blocks keyed by name, for routines the reference has no note for.
+shared, scur = {}, None
+if a.shared and os.path.exists(a.shared):
+    for raw in open(a.shared):
+        line = raw.rstrip('\n')
+        t = line.strip()
+        if t.startswith('#'):
+            continue
+        if t.startswith('@'):
+            scur = t[1:].split()[0]
+            shared[scur] = []
+            continue
+        if scur is not None:
+            shared[scur].append(line)
+smoved = 0
+for nm, body in sorted(shared.items()):
+    ad = dstname.get(nm)
+    if ad is None or ad in [dstname.get(src.get(x)) for x in order]:
+        continue
+    while body and not body[-1].strip():
+        body.pop()
+    if not body:
+        continue
+    out.append('@%04X' % ad)
+    out.extend(body)
+    out.append('')
+    smoved += 1
+
 tmoved = tdropped = 0
 tout = []
 for ad, txt in sorted(trail.items()):
@@ -82,7 +125,15 @@ for ad, txt in sorted(trail.items()):
     if nm not in dstname:
         tdropped += 1
         continue
-    tout.append('=%04X %s' % (dstname[nm] + (ad - srcents[i]), txt))
+    tgt = dstname[nm] + (ad - srcents[i])
+    # An offset only carries across when the two routines really are the
+    # same shape.  If the result is not an instruction boundary in the
+    # target, the comment would attach to the wrong thing - or to nothing -
+    # so drop it rather than place it badly.
+    if code is not None and tgt not in code:
+        tdropped += 1
+        continue
+    tout.append('=%04X %s' % (tgt, txt))
     tmoved += 1
 
 print('# annotations re-keyed from %s by tools/portnotes.py'
@@ -93,5 +144,6 @@ print('# %d trailing comments moved by offset, %d dropped.' % (tmoved, tdropped)
 print()
 print('\n'.join(out))
 print('\n'.join(tout))
-sys.stderr.write('blocks %d moved / %d dropped; trailing %d moved / %d dropped\n'
-                 % (moved, dropped, tmoved, tdropped))
+sys.stderr.write('blocks %d moved / %d dropped / %d from shared; '
+                 'trailing %d moved / %d dropped\n'
+                 % (moved, dropped, smoved, tmoved, tdropped))

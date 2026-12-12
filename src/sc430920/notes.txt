@@ -1,0 +1,3068 @@
+# annotations re-keyed from symbols.txt by tools/portnotes.py
+# 273 block comments moved, 75 dropped (no routine of that name here).
+# 32 trailing comments moved by offset, 2 dropped.
+
+@1000
+ Reset
+ -----
+ Normal-mode reset comes straight here from $FFFE; the boot monitor at
+ $FE00 is only reached through bootstrap mode and is not involved.
+
+ Brings up the on-chip peripherals, clears RAM, then sets the CXD2545 to a
+ known state - MODE $89 (CD-ROM), audio control $A0 (no mute, no
+ attenuation) and function spec $9B (single speed, DCLV and DPLL on) -
+ before falling into the main loop.
+
+@139A
+ Read one Sub Q frame
+ --------------------
+ The CXD2545 presents 80 bits of Sub Q followed by its 16-bit PCM peak and
+ level reading on SQSO, which is 96 bits - the twelve bytes read here.
+
+ Entered only when INTSTAT bit 7 says a new frame is ready, and the same
+ bit is re-tested at the end: if a frame boundary passed while the twelve
+ bytes were being clocked in, the data is a mix of two frames and the read
+ is abandoned.
+
+@1ECF
+ One step of the disc start-up sequence
+ --------------------------------------
+ seq_step selects one of eighteen steps and seq_timer counts the ticks
+ remaining in it.  Each tick runs the step's tbl_seq_run entry; the tick on
+ which seq_timer reaches zero runs tbl_seq_done instead, which is where a
+ step does its finishing work and usually advances seq_step.
+
+ Both tables have an entry for every step, and the steps that need nothing
+ at one of the two moments point at seq_run_dispatch's own rts.
+
+ The index is (seq_step - 1) * 3, computed with mul - one of the few places
+ the CPU05's multiply earns its keep - so step 0 means the sequence is not
+ running at all.  That subtraction is easy to miss and the handler names
+ settle it: seq_step1_done sits at step 1, seq_step5_done at 5,
+ seq_step9_done at 9, seq_step17_done at 17.  Read the tables as steps 0 to
+ 17 instead and every one of those names is a row out.
+
+ docs/sequence.md has the full table and what the shape of it says.
+
+@2D4D
+ Host command interface
+ ----------------------
+ The one place host commands are accepted.  Everything arrives through the
+ decoder, which bridges the PlayStation CPU's bus to this one:
+
+   register $11   bits 0-2 busy, bit 4 = a parameter byte is waiting
+   register $13   the command byte
+   register $12   the parameter FIFO, read until bit 4 of $11 clears
+
+ Commands are numbered $01 to $1E.  $00, $17, $18 and anything from $1F up
+ are handed to cmd_extended.  $1C (Reset) is special-cased here: it
+ acknowledges and then jumps to reset, restarting the controller.
+
+ Valid commands are checked against tbl_cmd_argcount - Test is exempt, and
+ Play accepts nought or one - then dispatched through two parallel tables
+ indexed by (cmd_code - 1) * 3.  tbl_cmd_check is *called*, and a set carry
+ rejects the command with error index 7 - $80 to the host - and
+;  tbl_cmd_handler is then *jumped* to,
+ so handlers return to the dispatcher's caller, not to here.
+
+ send_error is passed a bit *index*, not the code the host sees - see the
+ tbl_error_code block.  $05 is the wrong parameter count, $06 an unknown
+ command, $07 a command refused by its own check.
+
+@40EF
+ Read one decoder register
+ -------------------------
+ PORTE must already hold the register number.  Drops XCS and XRD, waits
+ one cycle for the decoder to drive the bus, samples PORTA, then releases
+ both strobes.  PORTA is left as an input, which is its resting state.
+
+@40FB
+ Write one decoder register
+ --------------------------
+ The mirror of dec_read, with the extra work of turning PORTA around:
+ SYSCTL bit 0 banks the data-direction registers over the ports, so the
+ sequence is bank in, set PORTA to all-outputs, bank out, drive the data,
+ pulse XCS and XWR, then bank back in to restore PORTA as an input.
+
+ Both banked windows are bracketed with sei/cli - while the DDRs are
+ banked in, a write meant for a port would land on a direction register,
+ and the tick interrupt can reach the ports.
+
+ 82 callers, against dec_read's 23 - this bus is written far more than it
+ is read.
+
+@4341
+ Shift eight bits to the CXD2545
+ -------------------------------
+ lsra puts bit 0 of A into the carry first, so commands go out least
+ significant bit first.  CLOK is taken low, DATA set up, then CLOK high to
+ clock it in.  servo_send adds the XLAT pulse that latches a complete
+ command.
+
+ The register number lives in the top nibble of the command word, and the
+ multi-byte senders transmit that byte last - see docs/servo.md.
+
+@414C
+ BCD subtract:  A = A - [X]
+ --------------------------
+ There is no decimal mode on this core, so the subtraction is done as
+ ~(~A + [X]), which is A - [X] with the carry coming out as a borrow, and
+ then corrected by $60 if it crossed a decade.  bcd_sbc is the same with a
+ borrow coming in, for the second and third digits of an MSF value.
+
+@4354
+ MSF subtract
+ ------------
+ $88-$8A minus $8B-$8D into $01FD-$01FF, least significant byte first, so
+ frames, then seconds, then minutes.
+
+ The borrow constants look wrong and are not: BCD here is two digits, so
+ everything is modulo 100.  Adding 75 frames is subtracting 25, and adding
+ 60 seconds is subtracting 40 - which is exactly the -$25 and -$40 the code
+ uses.  msf_add is the same shape, comparing against $75 and $60 directly.
+
+@481F
+ Timer interrupt
+ ---------------
+ The only live interrupt source.  Sets tick_flag for task_tick to find,
+ acknowledges the tick, and - if the authentication machine is enabled -
+ runs one state of it before returning.
+
+ auth_dispatch is called from here rather than from the main loop because
+ it is sampling a serial line and needs an even cadence.
+
+@4860
+ Disc region authentication
+ --------------------------
+ Eight states, one per interrupt, dispatched through tbl_auth_state.
+ PORTB bit 1 carries a 9-bit asynchronous stream from the RF path - a start
+ bit then eight inverted data bits - and the machine reads four bytes off
+ it and compares them against str_region.
+
+ The format is read off the states, not assumed.  State 1 counts up while
+ the line is LOW and resets the count whenever it is high, so the line
+ idles low; state 2 accepts a high only when the previous sample was also
+ high, so a start bit is a confirmed high; state 3 samples every fourth
+ tick, so each bit cell is oversampled four times; and the eor #$FF in
+ state 4 is what makes the data inverted rather than the idle level being
+ the other way round.
+
+   0  clear the counters
+   1  wait up to 64 ticks for the line to settle
+   2  edge-detect the start bit, using auth_flags bit 5 as the latch
+   3  sample every fourth tick, nine bits, rotated in through the carry
+   4  invert the byte, store it, compare it against its expected value
+   5  four ticks of gap
+   6  wait for the next start bit, or give up after 64 ticks
+   7  all four matched
+
+ str_region is "SCEA" here, which is right for an NTSC:U/C SCPH-5501.  The
+ same four bytes begin the plaintext "SCEACopyright (C) Sony Computer
+ Entertainment of America", so they are both the comparison target and part
+ of the message.  Across all fifteen images the string always matches the
+ model's region, and the development unit has none at all - see
+ docs/decoder.md.
+
+@3AEA
+ Commands $50-$57
+ ----------------
+ cmd_extended sends anything with a high nibble of $5 through tbl_cmd_5x.
+ Five of these handlers check the bytes the host sent against a fragment of
+ str_licensed and insist on an exact length:
+
+     $51   11   "Licensed by"
+     $52    4   "Sony"
+     $53    8   "Computer"
+     $54   13   "Entertainment"
+     $55   10   "of America"
+
+ The fragments are stored end to end with no separators, so each handler
+ carries its own offset and length.  $50 starts the sequence, $56 commits
+ it when bit 5 of unlock_flags is set, $57 clears it, and unlock_flags is
+ the only state involved.
+
+@40B4
+ Host interrupt types
+ --------------------
+ Five entry points, one per response type, each setting a three-bit code in
+ host_int_code before the shared tail writes it to decoder register $16.
+ The decoder raises the host's interrupt line and the PlayStation reads the
+ code to learn what kind of response is waiting:
+
+     1  data ready        4  data end
+     2  command complete  5  error
+     3  acknowledge
+
+ cmd_complete raises 3 and send_error raises 5, which is what identified
+ them: those are exactly the documented acknowledge and error responses.
+
+@2B8C
+ Read a sector header
+ --------------------
+ Decoder registers $03 and $04 do not need the address latch moved between
+ reads - four reads in a row off $03 return four different bytes, so the
+ register either auto-increments or pops a FIFO.
+
+ Four bytes off $03 is a CD-ROM sector header, minute, second, frame and
+ mode, and the first three are each put through bcd_valid, which is what
+ you would do to a BCD timecode and to nothing else.  Register $04 then
+ gives the Mode 2 subheader: file, channel, submode and coding info.
+
+ subhdr_coding masked with $55 goes to decoder register $1B, which fits the
+ XA-ADPCM coding-info bits - mono/stereo, sample rate and bit depth sit in
+ alternating positions.
+
+@2F5B
+ Is A a valid BCD byte?    carry set = yes
+ ---------------------------------------
+ Worth reading carefully, because the carry convention here is the opposite
+ of the 6502's: on this core cmp sets the carry on a *borrow*, when A < M.
+
+ So "cmp #$0A / bcc" branches only when the low nibble is $A-$F, which is
+ the invalid case, and the routine falls through to test the high nibble
+ the same way.  Carry comes back set when both nibbles are digits.  Every
+ caller branches on carry clear to its error path.
+
+@29C3
+ Initialise the decoder
+ ----------------------
+ Walks almost the whole register file, which is what makes it recognisable.
+ Called from reset and from the handlers that have to put the decoder back
+ to a known state - Init, Play, Stop and ReadTOC.
+
+@113D
+ Crawl the sled to the inner limit
+ ---------------------------------
+ Sends $11 to put tracking gain back to normal, sets the sled move voltage
+ and the kick level, then reads the limit switch and either keeps the sled
+ crawling inward with $23 or stops it with $20.
+
+ The switch is PORTB bit 2, not SENS on bit 7 - this is a mechanical input,
+ and the $32 sent just before it is setting the kick level for the move,
+ not selecting a SENS source.  The two halves of this routine are the same
+ logic driven by two different request flags.
+
+@1686
+ Build the TOC from the lead-in
+ ------------------------------
+ Sub Q frames in the lead-in carry the table of contents a field at a time:
+ subq_ctladr holds CONTROL in its high nibble and ADR in its low one, and
+ an ADR of 1 means the frame's track and time fields describe one TOC
+ entry.  Track number $AA marks the lead-out.
+
+ Entries land in toc_table, two bytes each, indexed by toc_index, and the
+ first and last track numbers end up in toc_first_track and
+ toc_last_track, which first_track and last_track then return in place of
+ their $01 and $99 defaults.
+
+@431D
+ Send a 16- or 24-bit servo command
+ ----------------------------------
+ The CXD2545 takes the register number in the top nibble of the command
+ word, and these send the accumulator *last*, so A is always the byte
+ carrying it:
+
+     servo_send      A
+     servo_send16    servo_arg0, A
+     servo_send24    servo_arg1, servo_arg0, A
+
+ What settles the order is SENS.  The pin reports a different signal
+ depending on which register was addressed last, and all fifteen reads of
+ it in the ROM follow a command whose register makes the signal meaningful
+ - $38 then AGOK, $40 then XBUSY, $A0 then GFS, $50 then FOK.  If the
+ register nibble were in the other byte none of that would line up.
+
+@2F11
+ Getstat  ($01)
+ --------------
+ Reads the lid switch on PORTB bit 3 and clears the shell-open bit of
+ status to match, then answers.  The shortest handler there is, and the one
+ that identifies the status byte layout.
+
+@2F1A
+ Setloc  ($02)
+ -------------
+ Validates all three parameters before storing them: minutes and seconds
+ must be valid BCD, seconds below $60 and frames below $75.  Any failure
+ answers error index 4 ($10, invalid parameter) and the target is
+ left alone.
+
+ target_plus2 later takes this position and adds two frames to get the
+ address actually read, which is the usual CD-ROM read-ahead.
+
+@1CC9
+ Deferred work, once per tick
+ ----------------------------
+ Runs only when irq_tick has set tick_flag, so everything it calls is
+ paced by the timer rather than by how fast the main loop happens to turn.
+
+ The first thing it does is increment a counter, and each later stage is
+ gated on a different bit of it - bit 0, then bit 1, then bit 2 and so on.
+ So the stages run at halving frequencies: the early ones every tick, the
+ late ones every second, fourth, eighth tick.  That is the firmware's
+ whole notion of scheduling, and it is why so many of the routines below
+ are a single countdown byte each.
+
+@1D1F
+ Countdown tasks
+ ---------------
+ From here to audio_stop, most of what task_tick calls has the same shape:
+ decrement one byte, and if it reaches zero do something and clear a flag.
+ Each owns exactly one byte, which is the only thing that tells them
+ apart, so they are named for it.
+
+ They are the firmware's timers - spin-up delays, retry windows, mute
+ ramps - and keeping them as separate routines costs nothing because each
+ is only called from one place.
+
+@3038
+ ReadN  ($06)  and  ReadS  ($1B)
+ -------------------------------
+ The two read commands, and they differ by exactly one bit: ReadN clears
+ disc_flags bit 2 of req_flags, ReadS sets it.  Everything after that is
+ shared code, which is why cmd_readn simply falls towards cmd_reads' tail.
+
+ Both start with the same three tests, and the middle one is worth
+ noticing:
+
+     brclr 0,disc_flags,reject     ; nothing to read from
+     brset 7,unlock_flags,ok       ; skip the next test entirely
+     brset 7,disc_flags,reject     ; the disc did not authenticate
+
+ So bit 7 of unlock_flags - the bit command $56 sets after the host has
+ sent all five text fragments - is what lets a read past the
+ authentication result.  That is the only place the $50-$57 group has any
+ effect on the read path.
+
+ Sectors themselves arrive through task_decoder, not here: this just
+ starts the operation and answers with an acknowledge.
+
+@3976
+ GetID  ($1A)
+ ------------
+ Answers with the disc's identity, which is where the region check becomes
+ visible to the host: resp_build_id puts the four bytes auth_compare
+ collected into the response, after status and two bytes of flags.
+
+ So the host does not run the check itself - it reads out what this
+ controller already decided.
+
+@438E
+ MSF add
+ -------
+ The counterpart to msf_sub, and easier to read: it compares each digit
+ against its limit directly, $75 for frames and $60 for seconds, rather
+ than relying on the modulo-100 trick the subtraction uses.
+
+@2F69
+ Play  ($03)
+ -----------
+ Starts audio playback.  Rejected with error index 7 only in one case -
+ state $14 with sector_flags bit 0 set - which is a read already running.
+
+ With a parameter it plays a track number (that path leaves through
+ track_seek_setup); with none it plays from the Setloc target if one has
+ been set, and from wherever the drive is if not.  Starting from a target
+ copies it into both track_* and read_*, arms seek_flags bit 2, and moves
+ to state $20.
+
+@2FF0
+ Forward  ($04)  and  Backward  ($05)
+ ------------------------------------
+ Fast-forward and rewind while playing.  Both accept only states $04, $0C
+ and $14 - the three running-playback states - and both refuse once
+ servo_flags bit 5 says the lead-out has been reached or recovery_code is
+ non-zero.
+
+ The difference is one call: Forward uses leadout_check, Backward
+ audio_attenuate.
+
+@3099
+ MotorOn  ($07)
+ --------------
+ Spins the disc up.  Refuses with error index 7 if status bit 1 says
+ the motor is on, and does nothing if the drive is not idle or
+ drive_flags bit 6 says the disc is not ready.
+
+@30BA
+ Stop  ($08)
+ -----------
+ Stops the disc and returns to idle.  Answers twice - once immediately and
+ once when the spindle has actually stopped - which is why it leaves a
+ deferred push behind rather than ending in cmd_complete.
+
+@30E7
+ Pause  ($09)
+ ------------
+ Stops reading but leaves the disc spinning, so the next Read resumes
+ without a spin-up.  Like Stop it answers twice.
+
+@3111
+ Init  ($0A)
+ -----------
+ The full reset: re-initialises the decoder, clears the Setloc target, sets
+ drive_mode back to $20, clears the three error bytes, and clears status
+ bits 0, 2 and 3 with AND #$F2 - exactly the error, seek-error and
+ ID-error bits.
+
+ If the drive is already idle, or the disc is not ready, it skips the
+ spin-up and just does the clearing.
+
+@315C
+ Mute  ($0B)  and  Demute  ($0C)
+ -------------------------------
+ Two lines each.  The work is in audio_mute and audio_demute, which set
+ the CXD2545's attenuation and then re-send the audio control word.
+
+@3183
+ Setfilter  ($0D)
+ ----------------
+ Stores the two parameters as the XA file and channel to accept.  Nothing
+ here filters anything: the bytes are handed to the decoder later, and
+ GetParam reads them straight back, which is what identifies them.
+
+ Refused while the drive is idle.
+
+@3199
+ Setmode  ($0E)
+ --------------
+ One store.  drive_mode is the host's mode byte - double speed, XA-ADPCM,
+ sector size, and so on - and the routines that act on it read it when
+ they next need it rather than being told here.
+
+@31A1
+ GetParam  ($0F)
+ ---------------
+ Answers with status, drive_mode, an error byte, and the Setfilter file and
+ channel.
+
+ The error byte is selected and then thrown away.  Status bits 3, 2 and 0
+ pick err_id, err_seek or err_code into the third response byte, and then
+ the routine falls into
+
+     lda dec_out0 / and #$F2 / sta dec_out0
+     clra / sta dec_out2
+
+ which zeroes it unconditionally.  So every GetParam reports error 0 no
+ matter what, and the selection above it is dead work.  The AND #$F2 on
+ the status byte it has already copied does the same thing to the copy that
+ Init does to the original.
+
+@3233
+ GetlocL  ($10)
+ --------------
+ Returns the eight bytes at last_min as they stand - the position and
+ header of the last sector read.  Refused with error index 7 when
+ disc_present bit 0 is clear.
+
+@31FE
+ GetlocP  ($11)
+ --------------
+ Returns the position from the Sub Q channel instead: track, index and both
+ the in-track and absolute times, nine bytes in all.  Unlike GetlocL this
+ works while playing audio, because Sub Q keeps arriving whether sectors
+ are being decoded or not.
+
+@325E
+ Setsession  ($12)
+ -----------------
+ Selects a session on a multi-session disc.  Session 0 is refused with
+ error index 4; anything else is stored as the Sub Q phase, the TOC
+ is thrown away, and the drive goes back to state $02 to re-read the
+ lead-in of that session.
+
+ It answers *before* changing state, and then returns - so the host gets
+ its acknowledge immediately and the re-read happens behind it.
+
+@3293
+ GetTN  ($13)
+ ------------
+ Returns the first and last track numbers.  Refused with index 7 unless
+ drive_flags bit 7 says a TOC has been read, which is the flag toc_read
+ sets once it has seen the lead-in.
+
+@32CC
+ GetTD  ($14)
+ ------------
+ Returns one TOC entry's start time.  Track $00 is special and returns the
+ lead-out time from leadout_min and leadout_sec - which is what identifies
+ those two bytes.
+
+ Any other track is checked three ways before use: valid BCD, not below
+ toc_first_track, not above toc_last_track.  The middle test is
+ "cmp toc_first_track / bcs reject", and it reads correctly only with this
+ core's borrow convention in mind - carry set means the parameter is below
+ the first track.
+
+@334D
+ SeekL  ($15)  and  SeekP  ($16)
+ -------------------------------
+ Seek to the Setloc target and stop there.  SeekL settles on the sector
+ header read from the data stream, SeekP on the Sub Q position, so SeekP
+ works on an audio disc where there are no headers to read.
+
+ Both copy the target into read_* and track_*, go to state $20, arm
+ seek_flags bit 2, start timer_70 at $7D, and set recovery_code to 1.  The
+ acknowledge here is the first of two: seek_settle sends the second when
+ the mechanism has actually arrived.
+
+@337E
+ The two commands with no function  ($17, $18)
+ ---------------------------------------------
+ A bare rts.  Both numbers are refused by host_command_exec before the
+ dispatch tables are consulted, and refused again by check_reject if they
+ ever got that far, so this is never reached.
+
+ It is worth keeping sight of: these are exactly the two slots the
+ published host command set leaves blank, and finding them empty here is
+ the single clearest confirmation that this table is that command set.
+
+@337F
+ Test  ($19)
+ -----------
+ A family of sub-commands rather than one command, switched on the high
+ nibble of the parameter: $0X through $7X each have their own handler, and
+ $8X is reached from cmd_extended.  The low nibble selects within a family.
+
+ This is the only command whose parameter count is not checked, because the
+ count depends on which sub-command it is.
+
+@3996
+ Reset  ($1C)
+ ------------
+ Acknowledges and then jumps to reset, so the controller restarts with the
+ host's reply already in the decoder's FIFO.  host_command_exec also
+ special-cases this number before the dispatch tables, so it works even
+ when the drive is in a state that would refuse everything else.
+
+@399C
+ GetQ  ($1D)
+ -----------
+ Asks for a raw Sub Q frame.  Refused while idle or spinning up, or when
+ the disc is not ready; otherwise it sets read_flags bits 2 and 4 and lets
+ subq_read deliver the frame later, so the acknowledge here does not carry
+ the data.
+
+ This is the command whose two parameters disagree with the published
+ argument count, and the table is right: it does take two.
+
+@39B9
+ ReadTOC  ($1E)
+ --------------
+ Re-reads the lead-in to rebuild the TOC.  Re-initialises the decoder,
+ drops back to state $02, and sets read_flags bits 2 and 3 so that
+ subq_read feeds frames to toc_read instead of treating them as a position.
+
+ The disc_flags line is worth noticing: "and #$10" keeps bit 4 and clears
+ everything else, so the authentication result and the
+ something-to-read-from bit are both discarded and will be re-established
+ from the new lead-in.
+
+@3BC3
+ Acknowledge a command
+ ---------------------
+ The ordinary ending for a handler: push the status byte as a one-byte
+ response and raise host interrupt 3.  Handlers that answer twice do not
+ come through here for their second reply.
+
+@2ED0
+ Command preconditions
+ ---------------------
+ The thirty entries of tbl_cmd_check all land in this one block, and it is
+ built as a fall-through cascade rather than seven separate routines.  Each
+ check tests the drive states it will accept and falls *into* check_shell,
+ which tests drive_flags bit 6 and then falls into check_always_ok:
+
+     check_playing       states $14, $20
+     check_playing_data  state $04, or req_flags bits 0-1
+     check_ready         states $04, $14, or req_flags bits 0-1
+     check_session       states $02, $0C, $20
+     check_shell         fails if the disc is not ready
+     check_always_ok     clc / rts
+     check_reject        sec / rts
+
+ So a passing check costs one or two compares and two instructions, and
+ nothing is duplicated.  A compiler would not lay it out this way; the
+ shared tail is exactly the kind of thing a person writing assembly does.
+
+ Carry is the answer: clear accepts, set makes host_command_exec reply
+ with error index 7 and never reach the handler.
+
+@1EBC
+ The response FIFO
+ -----------------
+ Replies reach the host through decoder register $17, one byte at a time,
+ and the three routines around that write are all handshaking:
+
+   resp_fifo_clear   pulses bit 5 of the $0A control shadow, which empties
+                     the FIFO before a new reply is loaded
+   resp_push_block   writes eleven bytes from resp_buf
+   resp_tail_a       clears bit 1 of the $07 shadow and writes $02 to
+                     register $0B
+   resp_tail_b       pulses bit 6 of the $0A shadow
+
+ Each of the three pulses is bset, write, bclr on a shadow byte rather than
+ a read-modify-write of the register, because the decoder's control
+ registers are write-only - the shadow in RAM is the only copy of what was
+ last written.  Every control-register update in the ROM works this way.
+
+@14F5
+ Build the six-byte position report
+ ----------------------------------
+ status, track and index into dec_out0-2, then a three-byte MSF into
+ dec_out3-5, copied high-to-low with a decx/bpl loop.
+
+ Which MSF depends on a bit of the frame counter.  With the bit clear it
+ copies subq_amin - the absolute time from the start of the disc; with it set
+ it copies subq_min, the time within the current track, and then ORs $80 into
+ dec_out4.
+
+ subq_read picks between this routine and pos_build_settled on the drive
+ state: $14 (running, settled) uses the other one, every other state uses
+ this.  The two are otherwise identical - 21 instructions each, differing in
+ a single byte, the bit number in the brset.  This one tests bit 4 of the
+ frame count, pos_build_settled tests bit 0.
+
+ What the bit test is for I cannot establish from the code.  The frame
+ counter is BCD and runs 00-74, so bit 0 alternates every frame and bit 4
+ every ten, which would make the reported position switch between absolute
+ and track-relative on that cadence.  The $80 in dec_out4 marks which kind
+ the host is being given.  That is the mechanism; the reason for choosing it,
+ and for the two states wanting different periods, is not something the bytes
+ settle.
+
+@45B8
+ Deferred replies
+ ----------------
+ The last three calls of the main loop, and the firmware's answer to a
+ problem it cannot solve any other way: a reply can only be loaded when the
+ decoder's FIFO is free, and the routine that wants to reply has no way to
+ wait.
+
+ So each of these three has the same shape.  Test a req_flags bit; if it is
+ clear there is nothing to send.  Read decoder register $11 and test bits
+ 0-2; if the decoder is busy, return and try again on the next turn of the
+ main loop.  Otherwise clear the flag, push the bytes, and raise the
+ interrupt.
+
+     resp_push_status_x    req_flags bit 6, interrupt 2
+     resp_push_status      req_flags bit 5, interrupt 4
+     resp_push_status_err  req_flags bit 4, interrupt 5
+
+ Nothing blocks and nothing is lost: a routine that wants to answer sets a
+ bit and carries on, and the reply goes out on whichever pass of the loop
+ the decoder is ready for it.  This is what lets Stop, Pause and the seeks
+ answer twice.
+
+@4697
+ Deferred error reply
+ --------------------
+ Worth reading next to cmd_getparam.  Both select one of err_id, err_seek
+ and err_code according to status bits 3, 2 and 0 - the same three tests in
+ the same order.
+
+ Here the selected byte is pushed.  In cmd_getparam it is zeroed again
+ before it ever reaches the FIFO.  So the mechanism works, and works in
+ this path; the GetParam path has a defect rather than a different design.
+
+@486B
+ The state table
+ ---------------
+ Eight three-byte jmp entries, indexed by auth_state * 3, in the same
+ hand-built style as the command tables.
+
+ auth_dispatch does *not* bounds-check the index - it is five instructions,
+ `lda auth_state / lsla / add auth_state / tax / jmp tbl_auth_state,x`, with
+ no comparison anywhere.  What keeps it in range is that auth_state is only
+ ever written with a literal 0 to 7 by the handlers in this table, so the
+ index is correct by construction rather than by checking.  The same is true
+ of seq_step and tbl_seq_run.
+
+ That is the safe version of the pattern.  cmd_extended has the unsafe one.
+
+@4840
+ Start, stop and restart the machine
+ -----------------------------------
+ auth_init clears the four received bytes and both counters and enables the
+ machine; auth_disable clears the enable bit, which is the only way the
+ whole thing is turned off; auth_reset puts it back to state 1 to look for
+ the next frame.
+
+ auth_attempts counts start bits seen and auth_matches counts bytes that
+ matched.  Nothing here stops the drive: the result becomes disc_flags
+ bit 7, and cmd_readn and cmd_reads are the only routines that act on it.
+
+@3585
+ Test $20: build date and version
+ --------------------------------
+ Four bytes straight out of the ROM: fw_date as three BCD bytes yy mm dd,
+ then fw_version.  This image reports 97-01-10 and $C2.
+
+ They sit in a four-byte gap between the main loop's bra and the next
+ routine, so they are the one piece of data in the ROM that is neither a
+ table nor a string - just four bytes parked where there was room.
+
+ Every one of the fifteen images has them, and they order the whole set:
+
+     424666    94-09-19   $C0
+     424660    94-11-18   $C0
+     424684    95-07-24   $C1
+     sc430916  95-07-24   $C1
+     sc430920  95-07-24   $D1   <- development unit
+     sc430924  96-08-15   $C2
+     sc430925  96-09-12   $C2
+     sc430929  97-01-10   $C2
+     sc430930  97-01-10   $C2
+     sc430934  97-08-14   $C2
+     sc430938  98-06-10   $C3
+     sc430939  98-06-10   $C3
+     sc430940  98-06-10   $C3
+     sc430943  99-02-01   $C3
+     sc430944  99-02-01   $C3
+
+ Three things fall out of that.  The three pairs that the instruction-stream
+ diffing called code-identical - 929/930, 939/940, 943/944 - share a date
+ exactly, which is independent confirmation they are one firmware built for
+ two regions.  The version byte tracks the generations found from the vector
+ tables.  And sc430920 shares its date with two retail images but reports
+ $D1 instead of $C1: the high nibble marks it as a development unit, which
+ agrees with it being the only image carrying no region string at all.
+
+@356D
+ Test $19: the sub-command families
+ ----------------------------------
+ Test is really eight commands.  test_dispatch takes the low nibble, bounds
+ it at 6, multiplies by three and jumps through tbl_test_sub; the high
+ nibble has already selected the family through tbl_test_family.
+
+ The sub-commands that do something recognisable: $20 returns the build
+ date above, and test_status reports the two mechanical switches on PORTB -
+ bit 2 the sled inner-limit switch and bit 3 the lid - as bits 0 and 1 of
+ one reply byte.  The rest return fixed byte strings from the ROM, which is
+ what a factory test command would do.
+
+@35BF
+ Test: report the switches
+ -------------------------
+ Builds one byte from PORTB: bit 0 from the limit switch, bit 1 from the
+ lid.  Note the two tests have opposite senses - brset for the limit, brclr
+ for the lid - so the switches are wired the opposite way round from each
+ other, which is worth knowing for anything that reads them directly.
+
+@3C4D
+ Error code table
+ ----------------
+ $01 $02 $04 $08 $10 $20 $40 $80 - one shifted left by the index, done as
+ eight bytes of ROM rather than a shift loop.  send_error and
+ send_error_seek are its only users.
+
+ It is what makes the error numbers in this source readable as indices:
+ what the host finally sees is the bit, and the four the firmware actually
+ uses - $10, $20, $40, $80 - match the published error codes for invalid
+ parameter, wrong parameter count, invalid command and drive not ready.
+
+@2DE0
+ Which commands answer twice
+ ---------------------------
+ One byte per command, indexed like the other command tables, stored in
+ pending_op when the command is accepted.  Zero for most of them; non-zero
+ marks a command whose work outlives its acknowledge:
+
+     MotorOn  1      Stop        2      Pause   1
+     Init     1      Setsession  3      SeekL   4
+     SeekP    5      GetQ        7      ReadTOC 1
+
+ Those nine are the commands that reply a second time through one of the
+ deferred pushers.  send_error clears pending_op, so a command that fails
+ does not leave a second reply pending behind it.
+
+@19F1
+ Seek time table
+ ---------------
+ Sixteen bytes, decreasing from $F3 to $A9, indexed by how far the sled has
+ to travel.  They are used as negative counts - the values run from -13 to
+ -87 - so a longer seek gets a longer settling time before the firmware
+ decides the seek has failed.
+
+@33A9
+ Test family table
+ -----------------
+ Five three-byte jmp entries for the high nibble of Test's parameter.  The
+ last two both point at test_family_bad, so families $3X and $4X are
+ rejected the same way an out-of-range one is.
+
+@2023
+ Bring the servos up
+ -------------------
+ The step that actually starts tracking.  Picks a CLV mode, then sends $17,
+ $31 and $25 - tracking gain, a brake setting and tracking servo on - and
+ advances seq_step so the start-up sequence moves to its next stage.
+
+ op_flags bit 6 splits it in two.  On the second path it also chooses the
+ decoder's mode from disc_present: a data disc gets set_mode_cdrom and
+ dec_ctrl bit 4, an audio disc set_mode_cdda.  Double speed is selected
+ here too, but only when drive_mode bit 7 asks for it, no seek is in
+ progress, and disc_flags bit 0 says there is something to read.
+
+@420A
+ Shut the servos down
+ --------------------
+ Raises PORTD bit 7, clears timer_68 and sends $00 and $20 - focus off and
+ tracking off.  The hard stop, used on the way to idle and before a reset.
+
+@3515
+ Test: send a raw servo command
+ ------------------------------
+ Despite its address putting it among the servo routines, this is a Test
+ sub-command: it takes the host's parameter, bounds it at $1B, and uses the
+ low nibble to index a ten-byte table of servo commands - $03, $02, $28,
+ $2C, $22, $23, $E8, $EA, $25, $21 - which it sends directly.
+
+ Nibble $0 is the exception and means "off": it raises PORTD bit 7 and sends
+ $00, $20 and $E0 instead.  A factory diagnostic, and the only path by which
+ the host can drive the servo chip itself.
+
+@1F96
+ Start the disc turning
+ ----------------------
+ Addresses register $4 with servo_shift - no latch, so nothing executes -
+ which switches SENS to XBUSY, waits $7D ticks, and only proceeds if PORTB
+ bit 7 says the auto-sequencer is idle.  Then it sends $E8, CLV KICK, and
+ arms four timers before advancing seq_step to 6.
+
+ Shifting a command out without latching it, purely to select what SENS
+ reports, is the idiom to recognise here.  It appears wherever the firmware
+ needs to read a servo status bit, and it is why servo_shift exists
+ separately from servo_send.
+
+@278E
+ Stop the disc
+ -------------
+ Counts timer_68 down and sends $E0, CLV STOP, when it reaches zero.  The
+ delay is there because the stop has to come after the brake has had time
+ to work.
+
+@232F
+ Brake the spindle
+ -----------------
+ Sends $EA, CLV BRAKE - the reverse kick - and then tests XBUSY on PORTB
+ bit 7.  If the auto-sequencer has gone idle the braking stage of the
+ start-up sequence is finished and it falls into that stage's done handler.
+
+@33A7
+ Pick the spindle servo mode
+ ---------------------------
+ Chooses between CLVS, CLVA and the double-speed variants from
+ servo_flags bits 3 and 4 and drive_mode, and sets the state to $04 on the
+ way.  The two mode bits it sets are the ones clv_mode_pick later reads.
+
+@4205
+ Stop the spindle
+ ----------------
+ Sends $E0, CLV STOP, and nothing else.  The abrupt stop, used when the
+ drive is being shut down rather than brought to rest - spindle_stop and
+ spindle_kick_stop are the graceful versions, and they end up here too.
+
+@1FC0
+ Start the focus search
+ ----------------------
+ Waits for the auto-sequencer, arms seq_timer at $50, sends $02 - focus
+ search down - and advances seq_step.  The CXD2545 runs the search itself;
+ all the firmware does is start it and wait.
+
+@2402
+ Did focus catch?
+ ----------------
+ Addresses register $5 with servo_shift to put FOK on SENS, then reads
+ PORTB bit 7.  If focus is good it carries on; if not it counts timer_73
+ down and calls retry_count when it expires.
+
+ The recovery depends on how far the start-up sequence got.  At steps 8 and
+ 9 it either bumps toc_scratch4 and resets one coefficient table or re-runs
+ servo_cfg_a; past step $11 it goes a different way again.  This is the
+ routine that decides a disc is unreadable, and it is the only caller of
+ retry_count.
+
+@41F9
+ CLV configuration
+ -----------------
+ clv_config writes the spindle servo's coefficients; clv_mode_pick reads
+ servo_flags bits 3 and 4 and returns the matching $EX command in A for
+ servo_on to send.  Keeping the choice and the sending apart is what lets
+ servo_on use it on both of its paths.
+
+@4298
+ Keep tracking healthy
+ ---------------------
+ Called from sled_home when the drive is settled.  Clears PORTD bit 7 and
+ watches the tracking state, nudging the sled when the track is drifting
+ away from where the position counter says it should be.
+
+@3162
+ Mute and unmute
+ ---------------
+ Both work on dec_ctrl, the shadow of decoder register $07: mute ors in
+ $E0, demute ands with $1F, and the shared tail writes the shadow back.  So
+ bits 5, 6 and 7 of that register are the mute controls - three bits, which
+ fits left, right and a master.
+
+ They also keep drive_flags bit 1 in step, which is what dec_ctrl_update
+ reads when it has to rebuild the register from scratch.
+
+@28B0
+ Settle the audio state
+ ----------------------
+ Reconciles audio_flags with drive_state after something has changed one of
+ them.  In state $14 it clears the three top status bits - play, seek and
+ read - and takes a different exit entirely; otherwise it toggles the mute
+ flag, and if the drive is in state $04 with mute now set it moves to $0C.
+
+ This is the routine that makes $04 and $0C two states rather than one: the
+ difference is whether the audio path is muted.
+
+@299A
+ Attenuate and settle
+ --------------------
+ Sends audio control $A1 with a $40 coefficient, drops the drive into state
+ $14, and arms timer_63.  Backward calls it, and so does the end of a
+ successful play, which is why $14 reads as "running, settled".
+
+ arg_index is used as a one-shot counter here: it is set to $FF, and the
+ inca that follows only reaches zero on the first pass, so seek_flags bit 3
+ is cleared exactly once.
+
+@1166
+ Is the disc up to speed?
+ ------------------------
+ Addresses register $A with servo_shift to put GFS - frame sync found - on
+ SENS, and reads PORTB bit 7 into servo_flags bit 0.
+
+ The interesting part is the confirmation.  Bit 1 holds the previous
+ sample, and status bit 1 is only set when two consecutive reads both say
+ GFS is good.  So the host's "motor on" bit does not mean the motor was
+ commanded on - it means frame sync has been stable for two checks, which
+ is the real test of whether the disc is turning at the right speed.
+
+ Once set, bit 2 latches the condition so the test is not repeated.
+
+@286A
+ Route by audio state
+ --------------------
+ A short dispatcher that picks between audio_apply and two other tails
+ depending on drive_state and the two audio_flags bits.  Called by the
+ handlers that have to leave the audio path consistent without knowing what
+ state they are in.
+
+@263A
+ Track-to-track moves while playing
+ ----------------------------------
+ Puts GFS on SENS, then acts only at seq_step $0A or $0C.  audio_flags bits
+ 5, 6 and 7 are private to this routine - no other code touches them - and
+ they sequence the move: start the jump, wait, confirm.
+
+@28DD
+ Stop the audio path
+ -------------------
+ Clears the play and mute flags and leaves the drive muted, without touching
+ the spindle or the servos.
+
+ Called from the failure paths and from the lead-out handler - anywhere
+ playback has to end but the disc should keep turning.
+
+@22E5
+ Step 13's run handler:  set the decoder mode once GFS is good
+ -------------------------------------------------------------
+ Selects GFS on the SENS multiplexer by shifting $A0 out without a latch,
+ then returns immediately unless SENS reads high - so nothing below happens
+ until the servo has frame sync.
+
+ With sync established it sets the decoder's mode from the disc: dec_ctrl bit
+ 4 and set_mode_cdrom when disc_present bit 0 says there is a data disc,
+ otherwise bit 4 clear and set_mode_cdda.
+
+ Reached only from tbl_seq_run as step 13's handler, whose matching done
+ entry is set_speed_single.  set_mode_on_gfs_x2 is the same routine for step
+ 11, which pairs with set_speed_double; the only difference between the two
+ is that the step 11 version also raises PORTC bit 3.
+
+@1553
+ Decode a lead-in Q frame
+ ------------------------
+ In the lead-in, the Q channel carries the table of contents one entry at a
+ time, and this routine reads it exactly the way the CD standard describes.
+
+ The low nibble of subq_ctladr is ADR, and only two values matter.  ADR 1
+ means the frame describes a TOC entry, and subq_index is then the POINT
+ field: below $A0 it is an ordinary track, and $A0, $A1 and $A2 are the
+ three special entries - first track, last track, and the lead-out's start
+ time, which is what lands in leadout_min, leadout_sec and leadout_frame.
+
+ ADR 5 is the multi-session group, where POINT $B0, $B1 and $C0 describe
+ further sessions; $C0 stores one byte into id_byte1.
+
+ Recognising this is what makes the TOC path readable: the firmware is not
+ inventing a format, it is reading the one on the disc, and the magic
+ numbers are all from the standard.
+
+@12F2
+ Keep the last good position
+ ---------------------------
+ Copies nine bytes of decoded Sub Q into the pos_* block.  Counting down
+ with decx and stopping on bne means index 0 is never copied, so
+ subq_ctladr itself stays behind - only the position fields are kept.
+
+@12FD
+ Watch for the lead-out
+ ----------------------
+ Track number $AA is the lead-out.  When it appears, subq_phase2 is counted
+ up towards subq_phase and the session is only considered finished when
+ they agree, which is how a multi-session disc's sessions are told apart.
+
+ Everything after that is deciding what to do about reaching the end:
+ answer the host through req_resp_status, stop the audio, or move to state
+ $0C, depending on drive_mode bit 1 and where the drive is.
+
+@1671
+ Reset the session counters
+ --------------------------
+ subq_phase_reset puts the phase back to 1 and drops the TOC-valid flag;
+ subq_phase_clear also clears the four subq_flags bits that track progress
+ through the lead-in.  Setsession and ReadTOC both start here.
+
+@2B6A
+ Should this sector be kept?
+ ---------------------------
+ The XA filter, and the routine that confirms what Setfilter's two bytes
+ are for.  When drive_mode bit 3 is set it compares the sector's subheader
+ against them:
+
+     subhdr_file  against filter_file
+     subhdr_chan  against filter_chan
+
+ and drops the sector unless both match.  Setfilter writes those two bytes,
+ GetParam reads them back, and this is the only place they are used - which
+ settles all three.
+
+ Four other conditions have to hold first: read_flags bit 0 and
+ sector_flags bit 3 both set, subq_flags bit 5 clear, and recovery_code
+ zero.  A sector arriving during error recovery is discarded whatever its
+ subheader says.
+
+@2C63
+ Check the sector mode
+ ---------------------
+ Reads the mode byte from the header and decides whether the sector is the
+ kind the current drive_mode asked for.  Mode 2 Form 2 sectors have no
+ error correction, so this is also what decides whether the data is trusted.
+
+@2C88
+ Is this the sector we asked for?
+ --------------------------------
+ Compares the header's minute, second and frame against read_min, read_sec
+ and read_frame.  sector_msf_check2 is the same test against the other
+ position block, used when a seek is settling rather than a read running.
+
+@2D20
+ Keep the sector header
+ ----------------------
+ Copies the four header bytes and the position into the last_* block, which
+ is what GetlocL returns.  Only runs when subq_flags says the Sub Q
+ position agrees, so GetlocL cannot report a header from a sector the drive
+ has since moved away from.
+
+@3E56
+ Compare against the seek target
+ -------------------------------
+ Two routines that work out whether the sector just read is before, at or
+ after the seek target, and set read_flags bits 6 and 7 accordingly.
+ seek_progress reads those two bits to decide whether to keep going, settle,
+ or declare the seek failed.
+
+@2B61
+ Audio or data?
+ --------------
+ Bit 6 of the Q channel's CONTROL nibble is the data/audio bit, and this
+ turns it into the flag the rest of the firmware tests.  One bit from the
+ disc deciding how everything downstream behaves.
+
+@1B00
+ Work out how far to seek
+ ------------------------
+ Measures the distance from where the drive is - the absolute time from the
+ Sub Q channel - to where it was asked to go, and leaves the answer in
+ seek_dist_min, seek_dist_sec and seek_dist_frame.
+
+ The ordering step is the part worth reading.  msf_cmp is called first, and
+ if the target is behind the current position the two operand blocks are
+ swapped before msf_sub runs.  So the subtraction is always the larger minus
+ the smaller and the result is always positive; which way the sled has to
+ move is recorded separately by set_bound_flag, not carried in the sign.
+
+ That is why none of the MSF arithmetic has to handle negative values.
+
+@2483
+ Wait for the seek to arrive
+ ---------------------------
+ Counted down by timer_62 and stepped through by seek_flags bits 4, 5 and 6,
+ which is why those three are set together by seek_execute.
+
+ While settling it sends $13 and $31 - a tighter tracking gain - and when
+ the timer expires it goes back to $11 and $31.  Bit 5 takes a different
+ path that addresses register $4 to read XBUSY and waits for the
+ auto-sequencer, and on arrival it restores the decoder's mode from
+ disc_present, exactly as servo_on does.
+
+ This is the routine that sends a seek's second reply, so a seek that
+ never settles leaves the host waiting until seek_progress gives up.
+
+@3DBF
+ Are we there yet?
+ -----------------
+ Measures the Sub Q position against seek_tgt_* and decides what to do from
+ read_flags bits 6 and 7, which sector_seek_cmp2 set: before the target it
+ adds, past it subtracts, and with neither bit set it just records the
+ current position.
+
+ The result goes into the same seek_dist_* bytes seek_execute uses, so the
+ settle logic does not care which of the two measured it.
+
+@3F05
+ Retry a seek
+ ------------
+ Puts the drive back to state $20 and starts the seek again.  Called when
+ seek_progress has decided the sled overshot or stalled.
+
+@3C6E
+ Can a seek start?
+ -----------------
+ Refuses while the drive is idle or still spinning up.  Separate from the
+ command preconditions because the internal seeks - the ones the start-up
+ sequence and error recovery start - do not go through a command check.
+
+@1991
+ How long to allow
+ -----------------
+ Turns the seek distance into an index into tbl_seek_time and returns the
+ timeout for a seek of that length.  A longer seek is allowed longer before
+ it is called a failure.
+
+@11B6
+ Keep the track position
+ -----------------------
+ Updates the current track and index from the decoded Sub Q, and keeps the
+ in-track time that GetlocP reports.
+
+@18F3
+ Time within the track
+ ---------------------
+ Subtracts the track's start time from the absolute time to get the
+ in-track time.  Uses msf_sub, so it relies on the caller having
+ established that the track start is not later than the current position.
+
+@1916
+ Is the position inside the track?
+ ---------------------------------
+ Compares a position against a track's start and the next track's start.
+ Used by the track-number seeks, where the target is a track rather than a
+ time.
+
+@4246
+ Seek to a track number
+ ----------------------
+ Looks the track's start time out of the TOC and turns it into a position
+ seek.  This is the path Play takes when it is given a track number instead
+ of relying on Setloc.
+
+@448F
+ Is this a real track?
+ ---------------------
+ Checks a track number against toc_first_track and toc_last_track.  Called
+ before any TOC lookup, which is what stops a bad track number indexing
+ past the end of toc_table.
+
+@44AC
+ Turn a distance into track jumps
+ --------------------------------
+ The sled moves in tracks, not in time, so a seek distance has to become a
+ jump count.  jump_calc does the conversion and jump_calc_fwd and
+ jump_calc_back issue the jumps in their direction.
+
+ The conversion is approximate by design - a CD's track pitch is constant
+ but the number of sectors per revolution is not - so a seek always
+ finishes by reading the position back and correcting, which is what
+ seek_progress is for.
+
+@1F1E
+ The no-op step
+ --------------
+ A bare rts, used as both table entries for a step that only has to wait.
+ Four of the eighteen steps are pure delays and use it in both columns.
+
+@1E0B
+ Give up on a stuck sequence
+ ---------------------------
+ Runs at steps $0A and $0C.  Counts timer_70 down and, if the drive has not
+ made progress, sets a recovery code, clears the seek distance, and either
+ restarts through error recovery or raises a seek error and resets the
+ playback state.
+
+ Which of the two it picks turns on disc_present bit 0 and audio_flags bit
+ 1 - a disc that was never found is a different failure from one that
+ stopped responding part-way.
+
+@1FDB
+ Give up on the disc
+ -------------------
+ The sequence's failure exit.  Clears seq_step, stops the spindle, sets
+ drive_flags bit 6 - the flag check_shell tests - and writes $41 to
+ disc_flags, leaving bits 0 and 6 set.
+
+ Every "drive not ready" the host ever sees originates here.
+
+@1FCF
+ Step 5: did the disc start?
+ ---------------------------
+ The first real decision.  If sled_flags bit 2 is clear and status bit 1
+ says frame sync was never found, it gives up through seq_abort; otherwise
+ it raises a seek error and stops the audio.
+
+ So a blank or missing disc is detected here, and not by looking for one -
+ by noticing that two attempts at focus and spin-up, at steps 2 and 4,
+ produced no frame sync.
+
+@1FEF
+ Steps 6 and 7
+ -------------
+ Step 6 advances and starts the auto-gain setup; step 7 clears servo_flags
+ bit 6 once servo_on has brought tracking up.
+
+@2128
+ Step 9
+ ------
+ Reads the averaging registers if gain_flags bit 2 asks for it, which is how
+ the measured gain values get applied before playback starts.
+
+@2323
+ Step 16
+ -------
+ Clears PORTC bit 3 and advances only if drive_flags bit 3 says an
+ operation is in progress.  It is both the run and the done handler for its
+ step, so it behaves the same whether the timer has expired or not.
+
+@2394
+ Watch for the playing steps
+ ---------------------------
+ Tests whether seq_step has reached $0A or $0C - the two steps that mean the
+ drive is tracking - for the routines that need to know that without caring
+ how it got there.
+
+@41D0
+ Wait for the auto-sequencer
+ ---------------------------
+ The CXD2545 runs focus search and track jumps by itself and reports
+ progress on XBUSY.  This addresses register $4 to put XBUSY on SENS and
+ spins until PORTB bit 7 goes idle.
+
+ One of the few places the firmware really does block, and it can afford to
+ because the auto-sequence is bounded by the servo chip's own timing.
+
+@26DB
+ The authentication verdict
+ --------------------------
+ The only writer of disc_flags bits 0, 6 and 7, and so the place the region
+ check is actually decided.
+
+ It will not start until disc_flags bit 1 is set, which avrg_read does - so
+ the firmware waits until the disc is spinning and readable before judging
+ it.  Then timer_75 counts down and there are three ways out:
+
+   auth_flags bit 2 set first   bit 7 clear          matched
+   the timer expires first      bit 7 SET            did not authenticate
+   not ready, or op_flags 2     bit 6 set            a different failure
+
+ All three converge on setting bit 0 and clearing bit 1, then call
+ auth_disable to switch the state machine off - so the check happens once
+ per disc, on a deadline, and then stops.
+
+ cmd_readn and cmd_reads are the only routines that act on bit 7, and
+ resp_push_status_x reports it to the host through GetID.  The one bypass is
+ unlock_flags bit 7, which command $56 sets.
+
+ docs/region.md follows the whole chain.
+
+@1D5E
+ Retry window
+ ------------
+ Counts down and, unless the disc has already been declared not ready,
+ reloads itself with $32 - so it keeps running until something else stops
+ it.  Both exits clear the byte, which makes the reload a one-shot rather
+ than a loop.
+
+@2763
+ Clear a transient flag
+ ----------------------
+ Counts down and clears audio_flags bit 4 when it reaches zero, or
+ immediately if it was already zero.
+
+@235F
+ Give up while starting
+ ----------------------
+ Only acts past step 8 of the start-up sequence.  Raises seek error 4 and
+ stops the audio - the failure path for a disc that focused and span up but
+ never produced a readable position.
+
+@2750
+ Hold off while settled
+ ----------------------
+ Counts down except in state $14, so a settled drive keeps the timer
+ suspended rather than letting it expire.
+
+@285F
+ Countdown task
+ --------------
+ One byte decremented per tick, acting when it reaches zero.  The plainest
+ member of the family, and the clearest illustration of why they are all
+ separate routines: there is nothing here but the byte, so sharing the code
+ would cost a parameter to save nothing.
+
+@1922
+ Record which way to move
+ ------------------------
+ Called by seek_execute right after msf_cmp, and the reason the MSF
+ arithmetic never needs signed values: it records the direction in
+ seek_flags bit 3 so the subtraction that follows can always be the larger
+ minus the smaller.
+
+@2227
+ Switch speed
+ ------------
+ set_speed_double sends function spec $9B with DSPB set and set_speed_single
+ sends it clear, which is the CXD2545's double-speed bit per the datasheet.
+ They are steps 11 and 13 of the start-up sequence, so the speed is chosen
+ after tracking is already up.
+
+@290F
+ Back to spinning up
+ -------------------
+ Puts drive_state at $02.  Called from the failure paths, so whatever went
+ wrong leaves the drive in a state the preconditions treat as "still coming
+ up" rather than as idle.
+
+@2955
+ Set the track bounds
+ --------------------
+ Stores the first and last track an operation may touch into track_lo and
+ track_hi, and moves the drive to state $20.
+
+@4032
+ CD-ROM or audio mode
+ --------------------
+ set_mode_cdrom sends $89 and set_mode_cdda sends $81 - the same mode
+ command with D19, the CD-ROM bit, set or clear.  Which one runs is decided
+ from disc_present in servo_on and seek_settle, so the servo chip's idea of
+ the disc type follows what the Q channel said it was.
+
+@4132
+ BCD arithmetic on a core with no decimal mode
+ ---------------------------------------------
+ The 68HC05 has no decimal-adjust instruction, but it does set the half-carry
+ on a carry out of bit 3, and that is enough.  The whole family is built on
+ bhcc and bhcs:
+
+     bcd_adj_add   add 6 if the low nibble carried; if it did not, add 6
+                   anyway, and take it back off unless that produced a
+                   half-carry - which is the test for a nibble in $A-$F
+     bcd_adj_sub   subtract 6 if the nibble borrowed
+     bcd_adjust    the same, plus the $99 overflow check and a nega/sub
+                   $60/nega to correct the high nibble
+
+ The nega / sub #$60 / nega is the neat part: there is no "subtract from"
+ instruction, so it negates, subtracts, and negates back to get $60 minus
+ the value.
+
+@415E
+ BCD subtract with borrow
+ ------------------------
+ eor #$FF / adc ,X / eor #$FF is A - [X] - borrow, using the identity that
+ subtracting is adding the complement, with the borrow arriving in the carry
+ and leaving in it.  Then the decimal correction, and sub #$60 if the result
+ went below zero.
+
+ bcd_adj_sbc is the nibble half of the same thing.
+
+@43DC
+ Increment in BCD
+ ----------------
+ sec / adc #$00 adds one by way of the carry, then adjusts.  Adding nothing
+ plus a carry is cheaper than loading 1.
+
+@43E9
+ BCD to binary
+ -------------
+ Splits the byte, multiplies the high nibble by 10 with mul, and adds the
+ low one.  Nine instructions and no loop, which is what mul is there for.
+
+ It saves and restores X around the multiply because mul destroys it, and
+ bcd_savex is the only reason that byte exists.
+
+@4401
+ Dead:  the inverse of bcd_to_bin
+ -------------------------
+ Sixty-eight bytes, the inverse of bcd_to_bin, and nothing reaches them.  No
+ instruction anywhere targets the range, no extended or indexed operand
+ addresses it, no vector points at it, and the sweep never decodes a byte of
+ it.  Forty-six 16-bit words elsewhere in the ROM happen to equal addresses
+ inside it, but every one is the operand of an unrelated instruction - about
+ what coincidence predicts for a 68-byte window.
+
+ It decodes cleanly, with no illegal opcodes, as restoring division by ten:
+ guard the $63 overflow, then four rounds of shift, subtract 10, add back if
+ it went negative, and rotate the digit into X; finally shift X up and
+ combine the nibbles with ora #$F0 / eor.
+
+ So the ROM carries a matched pair of conversions and calls only one of them.
+ Nothing ever needed to turn a binary value back into BCD - the firmware
+ works in BCD throughout and only converts the other way, for the sector
+ arithmetic in msf_to_sectors.
+
+ One of eighteen unreachable blocks; see NOTES.md for the full inventory.
+
+@4445
+ Compare two MSF values
+ ----------------------
+ Compares minutes, then seconds, then frames, stopping at the first
+ difference so the carry and zero flags describe the whole comparison.  The
+ two operands are the arg_a and arg_b halves of the $88-$8D block.
+
+ Remember the borrow convention when reading the callers: carry set means
+ the first value is the smaller.
+
+@192F
+ MSF to a sector count
+ ---------------------
+ The one place the firmware leaves BCD.  Converts the seek distance to
+ binary and accumulates a sector count, adding the per-unit figure from
+ seek_time_lookup twice per minute and stepping X up or down according to
+ seek_flags bit 3 - the direction set_bound_flag recorded.
+
+ The result is what jump_calc turns into track jumps.
+
+@1CA0
+ Divide
+ ------
+ A shift-and-subtract division, used by the sled position scaling and by
+ timer_task_010F to turn a measured span into a step size.  The only
+ division in the ROM.
+
+@1983
+ Add into the sector accumulator
+ -------------------------------
+ Adds A into the 16-bit sector_hi/sector_lo pair with the carry propagated by
+ hand.  Called twice per minute by msf_to_sectors, which is how 60 seconds
+ becomes 4500 sectors without a multiply.
+
+@2AF3
+ The decoder's interrupt dispatcher
+ ----------------------------------
+ Register $07 reads back something quite different from what is written to
+ it: writing sets the control and mute bits, reading gives an interrupt
+ status.  This is the dispatcher for the read side - one handler per bit,
+ tested from 7 down to 0:
+
+     7  dec_filter_set
+     6  mode_from_ctladr
+     5  ret_nop1            recognised, does nothing
+     4  ret_nop2            recognised, does nothing
+     3  sector_gate
+     2  sector_read_header
+     0  warm_reset
+
+ The interrupt is acknowledged by writing the status back to register $0B
+ with bit 1 masked off, and at the end register $09 is written with $DE.
+
+ Bits 5 and 4 are the interesting part.  Each has a jsr to a bare rts, so
+ the author knew what those two conditions were and chose to ignore them,
+ rather than simply not testing for them.  Two empty slots in an otherwise
+ full dispatcher usually means the hardware reports something this firmware
+ has no use for.
+
+@2B43
+ Load the XA filter registers
+ ----------------------------
+ Writes $23, $5D and $00 into decoder registers $04, $05 and $06, keeping a
+ copy of each.  Note the inc PORTE between writes: the address latch is
+ simply stepped on rather than reloaded, which works because the three
+ registers are consecutive.
+
+@3FD6
+ Hand a sector to the host
+ -------------------------
+ Polls register $11 until the decoder is idle, runs level_calc, then pushes
+ either one byte of status or two - status with bit 2 set plus a $04 - and
+ raises interrupt 1, data ready.
+
+ Which of the two it sends turns on req_flags bit 3, so the extra byte is a
+ request made by whoever set that bit rather than anything about the sector.
+
+@4024
+ Restart the decoder
+ -------------------
+ Re-applies the $20 control value and, if sled_flags bit 1 says the decoder
+ was left in a bad state, runs the full dec_init.  The cheap recovery, tried
+ before anything more drastic.
+
+@411F
+ Read the status registers
+ -------------------------
+ Reads registers $01 and $11 into their shadows in one go, because almost
+ everything that wants one wants the other.
+
+@4222
+ Set the decoder control word
+ ----------------------------
+ dec_ctrl_set20 writes $20 into the control shadow and sends it;
+ dec_ctrl_update rebuilds the whole byte from drive_flags bit 1 and the
+ current mode and sends that.  The second exists because the register is
+ write-only, so after anything that might have changed the intent the only
+ safe move is to reconstruct the byte.
+
+@419B
+ Clear the TOC
+ -------------
+ Zeroes toc_table and the track counts and drops drive_flags bit 7, so
+ GetTN and GetTD go back to refusing until a lead-in has been read again.
+
+@42F5
+ Look up a TOC entry
+ -------------------
+ Returns a track's two stored bytes in A and X, indexed by track number.
+ toc_index does the indexing - two bytes per entry, biased by the first
+ track - and track_valid is expected to have checked the number first.
+
+@1DEB
+ Start the drive
+ ---------------
+ Puts the state at $02 and starts the start-up sequence.  drive_restart is
+ the same thing after a failure, and drive_reset_state puts the state
+ variables back without touching the mechanism.
+
+@428C
+ Move to state $0C
+ -----------------
+ The one writer of state $0C that is not error recovery.  Called from
+ audio_apply when the drive is running in state $04 and the audio path has
+ just been muted, which is the whole difference between the two states.
+
+@1098
+ Reset-time initialisation
+ -------------------------
+ Three routines called in order from reset: init_timers sets up the periodic
+ tick, init_port_dirs writes the data-direction registers through the SYSCTL
+ bank, and init_ports sets the initial port levels.
+
+ They are separate because the order matters - directions before levels,
+ and both before the tick is allowed to fire.
+
+@10E9
+ Clear RAM
+ ---------
+ Zeroes $0040-$00BF, $0100-$01FF and $0200-$023F, and deliberately skips
+ $00C0-$00FF: that is the hardware stack, and the routine is running on it.
+
+@3AF1
+ The unlock ratchet
+ ------------------
+ Commands $50 to $57 have to be walked in order, and unlock_flags is the
+ ratchet.  Each handler requires the previous step's bit before setting its
+ own, and any failure jumps to unlock_clear, which zeroes the byte and sends
+ the host back to the start.
+
+     $50  unlock_begin          parameter 0              -> bit 0
+     $51  unlock_licensed_by    11 bytes "Licensed by"   -> bit 1
+     $52  unlock_sony            4 bytes "Sony"          -> bit 2
+     $53  unlock_computer        8 bytes "Computer"      -> bit 3
+     $54  unlock_entertainment  13 bytes "Entertainment" -> bit 4
+     $55  unlock_of_area        10 bytes "of America"    -> bit 5
+     $56  unlock_commit         parameter 0, needs bit 5 -> bit 7
+     $57  unlock_clear          start again
+
+ Each text step checks the length *exactly* - the parameter count must equal
+ the fragment's length - and then compares byte for byte against the string
+ in ROM.  So the host has to send back the fragments the ROM already
+ contains, which makes this a handshake rather than a password: anything
+ able to read the ROM can read the answer.
+
+@3BA0
+ Finish the sequence
+ -------------------
+ Requires bit 5, sets bit 7, and then ands the byte with $80 - collapsing
+ the ratchet to bit 7 alone.
+
+ That bit is the one cmd_readn and cmd_reads test to skip the authentication
+ result, and this is the only place in the ROM that sets it.
+
+@3BB2
+ Reset the ratchet
+ -----------------
+ One clra and a store.  Reached from every failed step as well as from
+ command $57, so a wrong byte anywhere costs the host the whole sequence.
+
+@3A73
+ The unlock strings
+ ------------------
+ "Licensed by" "Sony" "Computer" "Entertainment" "of America" stored end to
+ end with no separators, each handler knowing its own offset and length.
+ The five lengths - 11, 4, 8, 13, 10 - match the handlers exactly.
+
+ str_area_note follows with "for North America", which nothing compares
+ against; it is there to be read, not matched.  The equivalent string in
+ sc430943 is "for Europe", and those three bytes of difference in length
+ shift every address above it - which is why that image and sc430944 differ
+ in a third of their bytes while being the same firmware.
+
+ str_region is separate, at $4C9E, and is what the authentication machine
+ compares against.
+
+@207B
+ Gain measurement, step by step
+ ------------------------------
+ autogain_step and autogain_step2 are step 8's two handlers.  gain_flags
+ bits 0, 1, 4 and 5 are private to them and sequence the measurement:
+ request, wait, read, apply.
+
+ Both decline immediately if seek_flags bit 4 says a seek is settling, so a
+ measurement is never taken while the sled is moving.
+
+@3F52
+ Work out the signal level
+ -------------------------
+ Combines the peak and average readings into the level the firmware judges
+ disc quality by.  Called from dec_wait_ready, so it runs once per sector
+ handed to the host.
+
+@41AD
+ Read a byte off the Sub Q line
+ ------------------------------
+ spi_read_byte uses the hardware SPI: read the status, write a dummy byte to
+ start a transfer, wait for the flag, take the result.  spi_read_bitbang
+ does the same by hand, for the one caller that needs a field which is not
+ byte-aligned - it clears SPE, clocks PORTC bit 2 itself, samples bit 0, and
+ turns the SPI back on afterwards.
+
+ The direction register agrees with that reading: PORTC is set to $3C, so
+ bits 2-5 are outputs and bit 0 an input, and every read of PORTC in the ROM
+ is of bit 0 while every write is to bits 2-5.
+
+@2A55
+ Decoder status, host commands and sector acceptance
+ ---------------------------------------------------
+ The fourth call of the main loop, and the busiest.  Three jobs in order:
+
+   - read the decoder's status registers and acknowledge the on-chip
+     interrupt by setting INTSTAT bit 2
+   - run dec_status_07, which dispatches whatever the decoder is reporting
+   - if dec_reg11 bit 7 says a command has arrived, run host_command_exec
+
+ Then it decides whether to accept the sector just decoded, and the
+ conditions are the same ones sector_gate applies - including the XA file
+ and channel comparison against filter_file and filter_chan, which is
+ written out twice in the ROM rather than shared.
+
+ option_flags bit 6 appears here and nowhere else useful: when clear, a
+ stalled read is retried through seek_retry; when set, it is not.  It reads
+ like a configuration bit, but nothing in this image ever writes it, so
+ whatever sets it is outside the firmware.
+
+@1D76
+ The lid switch
+ --------------
+ PORTB bit 3, polled from the tick.
+
+ Closing the lid with the drive idle calls drive_start, so inserting a disc
+ begins the start-up sequence with no command from the host at all.
+
+ Opening it does rather more: status bit 4 - shell open - is set, the state
+ goes to $01, the session phase and drive state are reset, and
+ drive_flags bit 7 is cleared so the TOC is no longer considered valid.  If
+ an operation was in flight it either leaves a deferred reply pending or
+ raises seek error 3, depending on read_flags bit 3.
+
+ So the host is told about the lid rather than having to notice, and
+ everything learned from the previous disc is discarded immediately.
+
+@1E5A
+ The TOC and GetQ timeout
+ ------------------------
+ timer_speed is loaded with $9C by cmd_getq, cmd_readtoc and
+ cmd_setsession - the three commands that wait for something to come off
+ the disc rather than out of RAM - and this counts it down.
+
+ Two paths.  With read_flags bit 2 set a Sub Q frame is awaited, and when
+ the timer expires it clears the pending reply, raises seek error 6, and
+ falls back to the first track.  Otherwise it keeps the drive at single
+ speed while waiting, and on expiry raises the same error and resets the
+ playback state.
+
+ Forcing single speed while waiting is the interesting part: a lead-in is
+ easier to read slowly, so the firmware gives up speed to get the data.
+
+@3CAC
+ Recover from a read failure
+ ---------------------------
+ Resets the servo coefficients, puts the drive into state $04 or $0C, and
+ restarts the read.  recovery_code says what went wrong and is non-zero for
+ as long as recovery is in progress, which is why so many routines refuse to
+ act while it is set.
+
+@3C68
+ Decoder reset request
+ ---------------------
+ Bit 0 of the decoder's interrupt status brings the firmware here: the
+ decoder is asking to be re-initialised.  Distinct from reset, which
+ restarts the controller.
+
+@2460
+ Count a retry
+ -------------
+ Increments the retry counter and sets drive_flags bit 4 when it runs out,
+ which is what focus_ok_check tests to decide a disc is unreadable.  Its
+ only caller.
+
+@28F4
+ Reset the playback state
+ ------------------------
+ Clears the play flags, the position, and the pending reply, without
+ touching the mechanism.  Called from every failure path that wants to leave
+ the drive spinning but forget what it was doing.
+
+@2913
+ Clear the activity bits
+ -----------------------
+ Clears status bits 5, 6 and 7 - read, seek and play - leaving the error and
+ motor bits alone.  The counterpart of the AND #$F2 that clears the error
+ bits.
+
+@11D6
+ Two frames ahead
+ ----------------
+ Adds two frames to the Setloc target to get the sector actually read.  CD
+ reads are pipelined, so by the time a sector is decoded the head is already
+ past it; asking for the position two frames on is what makes the data
+ arrive where the host asked for it.
+
+@1192
+ Are we in the lead-in?
+ ----------------------
+ Tests whether the current position is before the first track, which is
+ where the TOC lives.  toc_read uses it to decide whether a Sub Q frame
+ should be treated as a TOC entry or as a position.
+
+@298E
+ Approaching the lead-out
+ ------------------------
+ Compares the position against the lead-out time and stops playback before
+ running into it.  Forward calls it, which is why fast-forward does not run
+ off the end of the disc.
+
+@45A9
+ Finish an operation
+ -------------------
+ Clears pending_op and the operation flags and requests the deferred reply
+ that tells the host the operation has finished.
+
+@41C5
+ Spin for a while
+ ----------------
+ Busy-waits on the tick counter.  Only used during start-up, where there is
+ nothing else to do and no host waiting.
+
+@46E6
+ Delay by A
+ ----------
+ A counted delay, with auth_flags bit 1 toggled around it so the
+ authentication machine is not stepped while the delay runs.  That is the
+ one place the delay has a side effect, and the reason it is not just a
+ loop.
+
+@481E
+ Unused interrupt vectors
+ ------------------------
+ A bare rti, pointed at by five of the eight vectors.  Only the timer vector
+ does any work, so every other source - including the 16-bit timer the main
+ firmware never uses - lands here and returns.
+
+@4456
+ First and last track
+ --------------------
+ Return toc_first_track and toc_last_track, or the defaults $01 and $99 if
+ drive_flags bit 7 says no TOC has been read.  The $99 is BCD for 99, the
+ highest track number a CD can carry.
+
+@20E8
+ Spin up and settle
+ ------------------
+ Step 9's run handler.  Waits for the spindle to reach speed, sets
+ sled_flags bit 7 and gain_flags bits 2 and 7, and hands over to the
+ averaging read that step 9's done handler performs.
+
+@3553
+ Test sub-command dispatch
+ -------------------------
+ Checks that the staged argument is 1, bounds the parameter's low nibble at
+ 6, multiplies by three and jumps through tbl_test_sub - the same hand-built
+ three-byte table style as everywhere else.
+
+ test_family_5x through test_family_8x are the other high-nibble families,
+ and test_family_bad is where an out-of-range one goes.
+
+@3A1B
+ Commands outside the main table
+ -------------------------------
+ Everything host_command_exec rejected - $00, $17, $18 and $1F upwards -
+ arrives here, and this is where the $50-$57 unlock group and the $8X Test
+ family are actually reached.
+
+ So the thirty-entry table is not the whole command set: it is the part with
+ preconditions and argument counts.  These are handled by hand, which is
+ also why they have no entry in tbl_cmd_argcount.
+
+@3BB6
+ Reply from an extended command
+ ------------------------------
+ The shared ending for the $50-$57 group: push the status byte and raise an
+ acknowledge.  Separate from cmd_complete because the group does not set
+ pending_op.
+
+@430B
+ Index into the TOC
+ ------------------
+ Two bytes per entry, biased by the first track number, so entry 0 is
+ whatever toc_first_track says rather than track 1.
+
+@1094
+ Build date
+ ----------
+ Three BCD bytes, yy mm dd, reported by Test $20.
+ See the test_sub0 block for the table across all fifteen images.
+
+@1097
+ Build version
+ -------------
+ One byte, $C2 here.  A $Dx high nibble marks a development unit.
+ See the test_sub0 block.
+
+@10B1
+ Port directions
+ ---------------
+ Writes the data-direction registers through the SYSCTL bank.  Called from
+ reset between init_timers and init_ports; see the init_timers block for why
+ the order matters.
+
+@10D4
+ Set the initial port levels
+ ---------------------------
+ Writes the idle level to each port, after init_port_dirs has established
+ which way each pin faces.
+
+ The order matters: driving a pin before its direction is set would put the
+ wrong level on it for however long the two writes are apart, and on the
+ servo's latch lines that would be a spurious command.
+
+@4218
+ Send a register $34 command
+ ---------------------------
+ Stages the two data bytes and sends the 24-bit command.  One of the
+ coefficient writers servo_init_coeffs uses.
+
+@1524
+ The same, for the settled state
+ -------------------------------
+ Identical to pos_build above except that it tests bit 0 of the frame count
+ where that one tests bit 4.  Used when drive_state is $14.
+
+@1678
+ Forget the lead-in progress
+ ---------------------------
+ Sets subq_phase2 back to 1 and clears subq_flags bits 3, 4, 5 and 6 - the
+ four bits that record how far through a session's lead-in the Sub Q reader
+ has got.
+
+ Setsession and ReadTOC both call it, because both have to re-read a lead-in
+ they have already seen once.  subq_phase_reset additionally drops the
+ TOC-valid flag; this one leaves the TOC in place.
+
+@1EE8
+ Sequence done table
+ -------------------
+ Eighteen three-byte jmp entries, one per step, taken when seq_timer reaches
+ zero.  Indexed (seq_step - 1) * 3.  docs/sequence.md has the table.
+
+@1F22
+ Sequence run table
+ ------------------
+ Eighteen three-byte jmp entries, one per step, taken on every tick while
+ seq_timer is still counting.  docs/sequence.md has the table.
+
+@1F85
+ Step 1, and step 3
+ ------------------
+ Arms a $96-tick timer, runs autogain_setup_b, and sends $47 to start the
+ sled moving.  It is the done handler for both step 1 and step 3.
+
+@2021
+ Step 7 done
+ -----------
+ Clears servo_flags bit 6, which servo_on set when it brought tracking up at
+ step 6 - so this is the acknowledgement that the servos are running and the
+ sequence can go on to measure the gain at step 8.
+
+@2338
+ Step 17 done
+ ------------
+ Recomputes seq_timer from itself:
+
+     lda seq_timer / eor #$FF / sec / sbc #$82 / lsra
+
+ SBC on this core subtracts the carry as well, so with sec that is minus
+ $83, and the whole expression is ($FF - timer - $83) / 2 - which for a
+ timer below $7C is (124 - timer) / 2.  The inc that follows guarantees it
+ is never left at zero.
+
+ So the step after braking is given an interval that *shrinks* as the
+ braking step takes longer, and lengthens when the brake finished early.
+ Deriving one delay from another is unusual here; every other step loads a
+ constant.
+
+ Worth noting that the expression is only meaningful while timer is below
+ $7C - above that the subtraction wraps - but seq_step17_done is only
+ reached once XBUSY says the brake has finished, by which point it is.
+
+@234C
+ Step 18: the sequence is finished
+ ---------------------------------
+ Clears seq_step so the engine stops, stops the spindle, drops back to
+ single speed, clears the frame-sync status bit and two audio flags, and
+ calls op_complete with code 2 so the host is told the operation has ended.
+
+ This is the only ordinary exit from the start-up sequence; seq_abort is the
+ other, and it is a failure.
+
+@20C7
+ Gain measurement: second phase
+ ------------------------------
+ Step 8's done handler.  If gain_flags bit 1 is already set the measurement
+ has been through here once and it takes the other path; otherwise it sets
+ bits 1 and 5 and joins autogain_step's tail.
+
+ Bit 1 is the phase marker and bit 5 the request, so between them the two
+ routines walk request, wait, read, apply across successive ticks without a
+ state variable of their own.
+
+@2270
+ Single speed
+ ------------
+ Sends function spec $9B with DSPB clear.  set_speed_double sends the same
+ command with it set; the datasheet gives that bit as the double-speed
+ select.
+
+ It is step 13 of the start-up sequence, and speed_task also forces it while
+ waiting for a lead-in - a lead-in is easier to read slowly, so the firmware
+ gives up speed to get the data.
+
+@2303
+ Step 11's run handler:  the same, at double speed
+ -------------------------------------------------
+ Identical to set_mode_on_gfs above except for one extra instruction, `bset
+ 3,PORTC`, before the disc test.  Step 11's done entry is set_speed_double
+ where step 13's is set_speed_single, so this is the double-speed half of the
+ pair.
+
+@256A
+ Notice that the drive has stopped making progress
+ -------------------------------------------------
+ Called from task_tick, so it runs on the scheduler's divider rather than
+ the main loop.  timer_63 counts down and nothing happens until it reaches
+ zero, which makes this a periodic check with a $50-tick period.
+
+ On expiry it clears the three top status bits, reloads the timer, and then
+ tests whether the drive is somewhere it should not have stayed: servo_flags
+ bit 0 set, the start-up sequence parked at step 10 or step 12, and
+ seek_flags bit 6 clear.  Steps 10 and 12 are both seq_run_dispatch - the
+ no-op - so they are exactly the steps that do nothing on their own and can
+ only be left by something else happening.
+
+ When it finds that, it clears recovery_code and restarts with $28, or $0A
+ if audio_flags bit 1 is set.  So this is the timeout that unsticks a
+ start-up sequence waiting on an event that never came.
+
+@2876
+ Start playing from the first track
+ ----------------------------------
+ Called from audio_apply.  Starts the drive if drive_state bit 0 says it is
+ not running, then clears audio_flags bit 2 if the saved track number in
+ misc_79 has caught up with the one Sub Q is reporting - the test that says
+ a pending track change has completed.
+
+ Then it sends $A0 $40 (sixteen bits, so with the latch - selecting GFS and
+ setting the mode), sets audio_flags bit 0, and hands toc_first_track with a
+ zero index to set_track_range, which opens the playable range to the whole
+ disc from its first track.
+
+@273F
+ Restart after a failure
+ -----------------------
+ Clears the two read_flags bits that steer Sub Q frames to the TOC reader,
+ both audio flags and op_flags bit 1, puts the state back to $02, and
+ re-applies the audio settings.
+
+ So it forgets what the drive was doing but keeps the disc spinning, which
+ is the difference between this and drive_start.
+
+@42BE
+ Put the drive variables back
+ ----------------------------
+ Waits for the auto-sequencer, clears recovery_code and the whole of
+ seek_flags, re-applies the decoder control word, and then branches on how
+ far the start-up sequence had got - steps below 6, 8, 9 and the rest each
+ need different amounts undoing.
+
+ It declines entirely if seek_flags bit 6 is set, because a seek in its
+ final phase must not have its state cleared underneath it.
+
+@2B68
+ Deliberately empty
+ ------------------
+ A bare rts.  ret_nop1 and ret_nop2 are the handlers for bits 5 and 4 of the
+ decoder's interrupt status - conditions the author knew about and chose to
+ ignore.  See dec_status_07.
+
+@2B69
+ Deliberately empty
+ ------------------
+ A bare rts, and the handler for bit 4 of the decoder's interrupt status.
+ ret_nop1 is the same thing for bit 3.
+
+ dec_status_07 tests both bits and calls these, rather than not testing
+ them - so the author knew what the two conditions were and chose to ignore
+ them.  Two empty slots in an otherwise full dispatcher usually mean the
+ hardware reports something the firmware has no use for.
+
+@2CCD
+ Compare a sector against the settling position
+ ----------------------------------------------
+ The same minute-second-frame comparison sector_msf_check performs, but
+ against the position block used while a seek is settling rather than the
+ one a read is working through.
+
+ Two routines rather than one with a parameter because each has a single
+ caller, and passing a block base would cost more than the duplication.
+
+@2DFE
+ Expected parameter counts
+ -------------------------
+ One byte per command.  Agrees with the published host command set in all
+ thirty slots; $17's $07 is the one nonsense entry and never matters because
+ that number is rejected earlier.  docs/commands.md has the table.
+
+@2E1C
+ Command precondition table
+ --------------------------
+ Thirty three-byte jmp entries, *called* rather than jumped to, with a set
+ carry rejecting the command.  See the check_playing block.
+
+@2E76
+ Command handler table
+ ---------------------
+ Thirty three-byte jmp entries, indexed (cmd - 1) * 3, *jumped* to rather
+ than called - so a handler returns to host_command_exec's caller, not to
+ the dispatcher.
+
+ Three bytes per entry rather than a two-byte address table is the
+ hand-written giveaway: a compiler emitting a switch would store addresses
+ and jump indirect.  docs/commands.md has the whole table.
+
+@2EDA
+ Precondition: playing and decoding
+ ----------------------------------
+ GetlocL's check, and the strictest of the five.  It accepts state $04, or
+ either of req_flags bits 0 and 1, and otherwise falls through to
+ check_session's tail rather than to check_shell - the one member of the
+ cascade that skips a step.
+
+ GetlocL returns a sector header, so it needs sectors actually being
+ decoded, not merely a disc spinning.  GetlocP has the looser check_playing
+ because Sub Q arrives whether sectors are being decoded or not.
+
+@2EE8
+ Precondition: a disc spinning
+ -----------------------------
+ The commonest of the five, used by eight commands.  Accepts states $04 and
+ $14, or either of req_flags bits 0 and 1, then falls into check_shell.
+
+ It does not accept $20 - a read or seek already in progress - so a second
+ read cannot start on top of the first.
+
+@2EFA
+ Precondition: a session is set
+ ------------------------------
+ Setsession's own check.  Accepts states $02, $0C and $20 - spinning up,
+ running after recovery, or seeking - which between them are the states in
+ which a session change makes sense.
+
+ Its tail is also where check_playing_data lands, so the two share the $0C
+ test.
+
+@2F0A
+ The cascade's failure exit
+ --------------------------
+ sec / rts.  Two separate things arrive here.  The command table sends $17
+ and $18 - the two numbers with no function - straight to it, and those are
+ also refused earlier by host_command_exec, so they are rejected twice over.
+
+ But it is reached in ordinary operation too: check_shell's one instruction
+ is `brset 6,drive_flags,check_reject`, a backward branch into this block,
+ and since every other check in the cascade falls into check_shell, this is
+ the single point every "drive not ready" rejection passes through.
+
+ (An earlier note here called it unreachable, on the strength of the $17/$18
+ path alone.  That was wrong - it missed check_shell's branch.)
+
+@2F0C
+ Precondition: the disc is ready
+ -------------------------------
+ One instruction: fail if drive_flags bit 6 is set, otherwise fall into
+ check_always_ok.
+
+ Every other check in the cascade falls into this one, so it is the common
+ condition under all of them - and seq_abort is the only thing that sets
+ that bit, which makes "not ready" mean precisely "the start-up sequence
+ gave up".
+
+@2F0F
+ Precondition: none
+ ------------------
+ clc / rts, the end of the cascade.  Six commands use it directly - the ones
+ that can run from any state at all, including Init and Reset, which have to
+ work when everything else is refused.
+
+@3014
+ Backward  ($05)
+ ---------------
+ Rewind while playing.  Accepts only states $04, $0C and $14 - the three
+ running states - and refuses once servo_flags bit 5 says the lead-out has
+ been reached or recovery_code is non-zero.
+
+ Identical to Forward except for one call: Forward uses leadout_check to
+ avoid running off the end of the disc, Backward uses audio_attenuate, which
+ also drops the drive into state $14.
+
+@3045
+ ReadS  ($1B)
+ ------------
+ Sets sector_flags bit 2 where ReadN clears it, and is otherwise the same
+ code - cmd_readn falls towards this routine's tail.
+
+ Both begin with the same three tests, the middle of which is the
+ authentication bypass: unlock_flags bit 7 skips the disc_flags bit 7 check.
+ See the cmd_readn block, and docs/region.md.
+
+@3173
+ Demute  ($0C)
+ -------------
+ Unmutes and acknowledges.  The work is in audio_demute, which ands the
+ decoder's control shadow with $1F to clear the three mute bits and writes
+ it back.
+
+ Paired with Mute ($0B); neither checks anything, because both pass
+ check_ready first.
+
+@3179
+ Unmute
+ ------
+ Clears drive_flags bit 1 and ands the decoder's control shadow with $1F to
+ clear the three mute bits, then falls into audio_mute's tail to write the
+ shadow back.
+
+ The shadow exists because decoder register $07 is write-only on the write
+ side - there is nothing to read back, so RAM holds the only copy of what
+ was last written.
+
+@3322
+ SeekP  ($16)
+ ------------
+ Seek to the Setloc target and settle on the **Sub Q** position rather than
+ on a sector header, which is what makes it the seek that works on an audio
+ disc.
+
+ Otherwise identical to SeekL: the same copy of the target into read_* and
+ track_*, state $20, seek_flags bit 2, timer_70 at $7D, and an acknowledge
+ that is only the first of two.
+
+@33A2
+ Reply with error index 4
+ ------------------------
+ Loads 4 and falls into send_error, so the host sees $10 - invalid
+ parameter.  Setloc and GetTD are its callers, both for a parameter that
+ failed validation.
+
+@44A7
+ Record seek error index 4
+ -------------------------
+ The same index into the seek path instead: it sets status bit 2 and leaves
+ the reply to a deferred pusher rather than answering now.  Used by the
+ start-up sequence's failure steps, where the host is still waiting on an
+ earlier acknowledge.
+
+@3573
+ Test sub-command table
+ ----------------------
+ Six three-byte jmp entries for the low nibble of Test's parameter, indexed
+ nibble * 3 after test_dispatch has bounded it at 6.
+
+ Entry 0 returns the build date; entries 2 to 5 return the identification
+ strings.
+
+@35EA
+ Test: return the region note
+ ----------------------------
+ Pushes the seven bytes of str_for_uc - "for U/C" - into the response FIFO
+ and acknowledges.
+
+ This and the three below it are a factory identification set: the drive is
+ asked what it is and answers with strings held in ROM.
+
+@3600
+ Test: name the servo chip
+ -------------------------
+ Returns the eight bytes of str_servo_chip - "CXD2545Q".
+
+ So the firmware names its own servo processor in plain text.  Both chips in
+ this drive were identified for this project from pin behaviour and a
+ datasheet, and the ROM turns out to say so outright.
+
+@3616
+ Test: name the servo chip again
+ -------------------------------
+ Returns str_servo_chip2, a second and identical copy of "CXD2545Q".
+
+ The duplication is real: test_sub3 and test_sub4 address separate copies of
+ the same eight bytes rather than sharing one.  Each sub-command owning its
+ own string is cheaper to write than to share, and eight bytes was not worth
+ economising on.
+
+@362C
+ Test: name the decoder
+ ----------------------
+ Returns the eight bytes of str_decoder_chip - "CXD1815Q" - which identifies
+ the CD-ROM decoder the same way test_sub3 identifies the servo chip.
+
+ Together these two strings confirm both halves of the drive's hardware from
+ the firmware itself.
+
+@3776
+ Test family $5X
+ ---------------
+ Accepts only $50 exactly and rejects everything else in the family, so the
+ "family" has one member.  The low nibble is not used as an index here, which
+ is why it does not go through tbl_test_sub.
+
+@37D0
+ Test family $6X
+ ---------------
+ Accepts only $60 - low nibble zero - and answers anything else with error
+ index 4.  The sub-command itself is reached through test_family_6x's own
+ tail, and it is the family that returns the identification strings.
+
+@380E
+ Test family $7X
+ ---------------
+ Contains the five decoder accesses decmap.py cannot resolve, because the
+ register number is computed rather than loaded as a constant.
+
+@395A
+ Test family $8X
+ ---------------
+ Rejects the case where the staged argument is 2 and otherwise jumps
+ straight into spindle_mode, so this "Test family" is really a way for the
+ host to set the spindle servo mode by hand.
+
+ Reached from cmd_extended rather than from test_dispatch, because $8X is
+ outside the range the Test dispatcher bounds-checks.
+
+@3A5B
+ The $50-$57 table
+ -----------------
+ Eight three-byte jmp entries for the unlock group, reached from
+ cmd_extended rather than from the main command dispatcher - which is why
+ these eight have no entry in tbl_cmd_argcount and no precondition check.
+
+@3A7E
+ "Sony"
+ ------
+ Four bytes, the second fragment of the unlock sequence.  unlock_sony
+ requires the host to send exactly four parameter bytes and compares them
+ against these.
+
+ The five fragments are stored end to end with no separators or lengths -
+ each handler knows its own offset and count - which is why the lengths are
+ constants in the code rather than data.
+
+@3A82
+ "Computer"
+ ----------
+ Eight bytes, the third fragment of the unlock sequence.  unlock_computer
+ requires exactly eight parameter bytes and compares them against these.
+
+ Stored immediately after str_sony with no separator or length, so the eight
+ is a constant in the handler rather than data here.
+
+@3A8A
+ "Entertainment"
+ ---------------
+ Thirteen bytes, the fourth and longest fragment.  Like the others it has no
+ stored length - unlock_entertainment carries the 13 as an immediate.
+
+@3A97
+ "of America" - fragment 5, and the region-specific one
+ ------------------------------------------------------
+ Ten bytes, the fifth and last fragment the host has to send.  Matching it
+ sets unlock_flags bit 5, which is the bit unlock_commit requires.
+
+ Unlike the four before it, this fragment changes with the region.  Each
+ image's unlock_of_area carries its own address and its own length, and there
+ are three variants across the family:
+
+     "of America"  10   sc430920  sc430930  sc430940  sc430944   NTSC:U/C
+     "(Europe)"     8   424684    sc430929  sc430939  sc430943   PAL
+     "Inc."         4   sc430916  sc430924  sc430925  sc430934   NTSC:J
+                        sc430938
+
+ Which are the three legal entities - Sony Computer Entertainment of America,
+ (Europe), and Inc. - so the five fragments together spell out the full
+ "Licensed by Sony Computer Entertainment <region>" string that the matching
+ disc carries.
+
+ All three variants are present in every image; only the one matching the
+ region is referenced.  See str_note_america for how they are laid out.
+
+@3AA3
+ The region table, and three labels nothing reads
+ ------------------------------------------------
+ The five unlock fragments are the start of a longer block, and the rest of
+ it is the other two regions' fifth fragments, each introduced by a label
+ naming the region it belongs to:
+
+     $3950  "Licensed by" "Sony" "Computer" "Entertainment" "of America"
+     $397E  09 09
+     $3980  ";for North America area"   then  "(Europe)"   at $3997
+     $399F  09 09
+     $39A1  ";for Europe area"          then  "Inc."       at $39B1
+     $39B5  09 09 09
+     $39B8  ";for Japan area"
+
+ So the three ";for ... area" strings are labels for the three variants of
+ fragment 5, and the separators are tab characters.  In this image only
+ "of America" is referenced; "(Europe)" and "Inc." are the PAL and Japanese
+ fragments, live in those images and dead here, and none of the three labels
+ is read by anything in any image.
+
+ A semicolon starting each label, tabs between the groups, and the whole
+ thing sitting in the middle of a string table is hard to read as anything
+ but assembler source that was assembled as data rather than treated as
+ comment - the author labelling the three alternatives for whoever next had
+ to pick one, in a form the assembler took literally.  That is an inference
+ about how the bytes got there and not something they prove; what they do
+ establish is the layout above, and that the labels are never read.
+
+@49B4
+ The region string
+ -----------------
+ "SCEA" in this image: the four bytes auth_compare matches the serial stream
+ against.  docs/region.md has the whole chain, and docs/decoder.md the table
+ across all fifteen images.
+
+@3B0E
+ Unlock step $52
+ ---------------
+ Requires four parameter bytes matching str_sony, and unlock_flags bit 1
+ from the previous step, before setting bit 2.  Any failure clears the whole
+ byte.
+
+@3B2E
+ Unlock step $53
+ ---------------
+ Requires eight parameter bytes matching str_computer, and unlock_flags bit
+ 2 from the previous step, before setting bit 3.  Any failure jumps to
+ unlock_clear and the host starts again from $50.
+
+@3B51
+ Unlock step $54
+ ---------------
+ Requires thirteen parameter bytes matching str_entertainment, and bit 3,
+ before setting bit 4.  The longest of the five comparisons, and the only
+ one whose length exceeds the eight-byte parameter buffer the ordinary
+ commands use - so this group reads its parameters from ext_param_buf
+ instead.
+
+@3B77
+ Unlock step $55
+ ---------------
+ Requires ten parameter bytes matching str_of_area, and bit 4, before
+ setting bit 5 - the last of the text steps, and the bit unlock_commit
+ tests.
+
+@3BDE
+ Finish a reply, first half
+ --------------------------
+ Clears bit 1 of the $07 shadow and writes $02 to decoder register $0B.
+
+ One of three handshakes around the response FIFO, and like the other two it
+ works on a shadow byte because the decoder's control registers cannot be
+ read back.  send_error calls all three in order.
+
+@3BED
+ Finish a reply, second half
+ ---------------------------
+ Pulses bit 6 of the $0A shadow - bset, write the whole byte, bclr - so the
+ bit is high for exactly one write, which is what marks a reply complete.
+
+ The same pulse shape as resp_fifo_clear's on bit 5, and for the same
+ reason: there is no read-modify-write available on a write-only register.
+
+@3BFB
+ Empty the response FIFO
+ -----------------------
+ Pulses bit 5 of the $0A shadow, which discards anything still queued, so a
+ new reply starts from an empty FIFO.
+
+ Called at the start of every routine that builds a response - if it were
+ not, a reply abandoned part-way would prefix the next one.
+
+@3C55
+ Push a two-byte error reply
+ ---------------------------
+ Empties the response FIFO and writes dec_out0 and dec_out1 - the status
+ byte and the error code - into decoder register $17.
+
+ send_error is its only caller, which is why the byte count is fixed at two
+ rather than taken as a parameter.
+
+@4615
+ Build the GetID reply
+ ---------------------
+ Puts the four bytes auth_compare collected into the response, after status
+ and two bytes of flags - so GetID reports the region verdict this
+ controller already reached.  See cmd_getid and docs/region.md.
+
+@466C
+ Request a deferred status reply
+ -------------------------------
+ Sets the req_flags bit and raises interrupt 4.  See the resp_push_status_x
+ block for how the deferred replies work.
+
+@466F
+ Deferred status reply
+ ---------------------
+ req_flags bit 5, interrupt 4.  Tests its flag, checks decoder register $11
+ bits 0-2 for a busy decoder, and if the decoder is ready pushes the single
+ status byte and raises data-end.
+
+ If the decoder is busy it simply returns, and the main loop tries again on
+ its next turn - see the resp_push_status_x block for why all three pushers
+ are built this way.
+
+@3C09
+ Reply with an error
+ -------------------
+ Takes an error *index* in A, translates it through tbl_error_code, stores
+ the result in err_code, sets status bit 0 and clears bits 1-3 with
+ AND #$F2 ORA #$01, then pushes status and the code as a two-byte response
+ and raises host interrupt 5.
+
+ tbl_error_code is just $01 $02 $04 $08 $10 $20 $40 $80, so the translation
+ is "one shifted left by the index" done as a lookup, and the numbers the
+ firmware passes around are bit positions:
+
+     index 4  ->  $10   invalid parameter
+     index 5  ->  $20   wrong number of parameters
+     index 6  ->  $40   invalid command
+     index 7  ->  $80   drive not ready
+
+ Those four are exactly the documented host error codes, which is what
+ identifies both the table and the indices.
+
+@3C33
+ Record a seek error
+ -------------------
+ The same translation, but into err_seek with status bit 2, and it does not
+ reply - it sets req_flags bit 4 and returns, leaving the reply to one of
+ the deferred pushers.  A failed seek has to answer on its own schedule,
+ because the host is still waiting on the acknowledge the seek already
+ sent.
+
+@3EA7
+ Decide where the sector sits relative to the target
+ ---------------------------------------------------
+ Sets read_flags bits 6 and 7 according to whether the sector just read is
+ before, at, or past the seek target.
+
+ It is the only writer of those two bits and seek_progress the only reader,
+ so between them they carry the seek's verdict from the sector path to the
+ settling logic.
+
+@4073
+ Audio-CD mode
+ -------------
+ Sends $81 - the CXD2545's mode command with D19, the CD-ROM bit, clear.
+ set_mode_cdrom sends $89, the same command with it set.
+
+ Three routines choose between the pair from disc_present: servo_on,
+ seek_settle and audio_ctrl_b.  So the servo chip's idea of the disc type is
+ re-established at every point the drive might have changed what it is
+ doing.
+
+@40BD
+ Interrupt type 2: second response
+ ---------------------------------
+ Sets host_int_code to 2 - clear bit 0, set bit 1, clear bit 2 - and goes to
+ host_int_raise, which writes it to decoder register $16.
+
+ Raised only by resp_push_status_x, the deferred pusher that carries a
+ command's second reply, which is how the host is told an operation it
+ already acknowledged has now produced its answer.
+
+ Building the constant 2 out of three bit operations, on a byte nothing ever
+ reads except the write that follows, is the oddest idiom in the ROM.  All
+ four of host_int2 to host_int5 do it.
+
+@40C6
+ Interrupt type 3: acknowledge
+ -----------------------------
+ Sets host_int_code to 3 and raises it.  cmd_complete is its only caller, so
+ every ordinary command acknowledgement in the firmware comes through this
+ one routine - which is what makes the type-3 identification certain.
+
+@40CF
+ Interrupt type 4: data end
+ --------------------------
+ Sets host_int_code to 4 and raises it.  Called by req_resp_status and
+ resp_push_status - both deferred paths - so type 4 is what tells the host
+ an operation it already acknowledged has now finished.
+
+@40D8
+ Interrupt type 5: error
+ -----------------------
+ Sets host_int_code to 5 and raises it.  Its callers are exactly the two
+ error paths, send_error and resp_push_status_err, which pins the meaning as
+ firmly as host_int3's single caller does.
+
+@40E1
+ Raise a host interrupt
+ ----------------------
+ The decoder's register $16 carries a 3-bit type code to the PlayStation
+ side.  This masks host_int_code to $07, writes it, and clears the byte
+ again.
+
+ host_int2 to host_int5 each set and clear the three bits of host_int_code
+ individually and then come here.  Building a constant with three bset/bclr
+ pairs instead of "lda #$03" is
+ the oddest idiom in the ROM.  It costs more bytes and more cycles and the
+ byte is write-only, so nothing reads the intermediate state.  There is no
+ functional reason for it; it just looks like the author treating a flag
+ byte as a flag byte out of habit.
+
+ Which code means what, read off the callers - and they line up exactly
+ with the five interrupt types the host side documents:
+
+   1  data ready        dec_wait_ready, and the Sub Q path
+   2  second response   resp_push_status_x, the deferred reply
+   3  acknowledge       cmd_complete, and nothing else
+   4  data end          req_resp_status, resp_push_status
+   5  error             send_error, resp_push_status_err
+
+ Type 3 having exactly one caller and type 5 exactly the two error paths is
+ what makes the mapping safe to rely on.
+
+@4140
+ BCD nibble correction after an add
+ ----------------------------------
+ The harder of the two directions.  If the half-carry is set the low nibble
+ carried and a plain add of 6 fixes it; if it is clear the nibble may still
+ be in $A-$F, which the flags do not say, so the routine adds 6 anyway and
+ takes it back off unless *that* produced a half-carry.
+
+ An add-and-undo to test a nibble is what a core with no decimal-adjust
+ instruction leaves you with.  bcd_adj_sub needs only the first half,
+ because a borrow out of bit 3 is unambiguous.
+
+@4159
+ BCD nibble correction after a subtract
+ --------------------------------------
+ Two instructions: if the half-carry says the low nibble borrowed, take 6 off
+ to put it back in range.
+
+ The 68HC05 has no decimal-adjust instruction, but a borrow out of bit 3
+ sets the half-carry, and that is all a BCD correction needs.  bcd_adj_add
+ is the harder direction, because detecting a nibble already in $A-$F takes
+ an add-and-undo.
+
+@416B
+ BCD nibble correction after a subtract with borrow
+ --------------------------------------------------
+ Identical to bcd_adj_sub, and kept separate only because bcd_sbc needs a
+ target it can bsr to and then fall past - the two have different callers and
+ one of them uses the trick of calling its own tail.
+
+@4233
+ Rebuild the decoder control word
+ --------------------------------
+ Reconstructs the byte from drive_flags bit 1 and the current mode, because
+ the register is write-only and there is nothing to read back.  See
+ dec_ctrl_set20.
+
+@4312
+ Pick the CLV mode
+ -----------------
+ Reads servo_flags bits 3 and 4 and returns the matching $EX command in A.
+ See clv_config.
+
+@432B
+ Send a 16-bit servo command
+ ---------------------------
+ Sends servo_arg0 and then A, so A always carries the byte with the register
+ nibble in it - see the servo_send24 block for why the order is certain.
+
+ The commonest of the three senders: every mode, audio control and function
+ spec command in the ROM goes through it.
+
+@4333
+ Send an 8-bit servo command with the latch
+ ------------------------------------------
+ A, then the XLAT pulse.  servo_shift sends without latching, which is how
+ SENS is steered.  See the block at $420F.
+
+@445F
+ Last track number
+ -----------------
+ Returns toc_last_track, or $99 if drive_flags bit 7 says no TOC has been
+ read - BCD for 99, the highest track number a CD can carry, so an
+ uninitialised answer is the widest possible rather than an error.
+
+ first_track is the same with a default of $01.
+
+@44C7
+ Look up a forward jump count
+ ----------------------------
+ Takes the high nibble of seek_dist_min and the high nibble of subq_amin,
+ forms 9 * current + distance with three shifts and two adds - no multiply,
+ because 9x is x*8 + x - and indexes tbl_jump_fwd.
+
+ Only the tens of minutes are used.  A seek is never expected to land from
+ this figure alone: it gets the sled roughly to the right radius, and
+ seek_progress reads the position back and corrects.
+
+@4538
+ Look up a backward jump count
+ -----------------------------
+ Identical to jump_calc_fwd but for the row origin - read_min instead of
+ subq_amin - and the table it reads.
+
+@485D
+ Switch the machine off
+ ----------------------
+ Clears auth_flags bit 1, the enable bit.  timer_task_75 calls it once the
+ verdict is reached.  See auth_init.
+
+@4883
+ Restart the authentication machine
+ ----------------------------------
+ Zeroes auth_timer and auth_index and sets auth_state to 1, which is
+ auth_wait_idle - so the machine goes back to waiting for a quiet line.
+
+ The inca to produce the 1 is reusing the zero it just stored, which is a
+ byte cheaper than loading the constant.
+
+@4890
+ State 1: wait for a quiet line
+ ------------------------------
+ Counts up while the line is LOW and resets on any high, so this is what
+ establishes that the line idles low.  See auth_dispatch.
+
+@48B2
+ State 2: find the start bit
+ ---------------------------
+ Accepts a high only when the previous sample was high too, using
+ auth_flags bit 5 as the latch.  See auth_dispatch.
+
+@48D0
+ State 3: shift eight bits in
+ ----------------------------
+ Samples every fourth tick with "and #$03", rotating each sampled bit in
+ through the carry.  See auth_dispatch.
+
+@48F5
+ State 4: check the byte
+ -----------------------
+ Inverts the assembled byte - which is what makes the data inverted rather
+ than the idle level - and compares it against str_region.  See
+ auth_dispatch.
+
+@4929
+ State 5: the inter-byte gap
+ ---------------------------
+ Counts auth_timer up and advances only when the low two bits come back
+ zero, so it waits four ticks - one bit cell at the four-times
+ oversampling the shift state uses.
+
+ Just enough to get past the end of the byte that was received before
+ looking for the next start bit.
+
+@4942
+ State 6: wait for the next byte
+ -------------------------------
+ Watches PORTB bit 1 for the next start bit, clearing the debounce latch
+ whenever the line is low, and gives up after $40 ticks - the same patience
+ auth_wait_idle has.
+
+ Giving up here is what makes a partial match fail rather than hang: the
+ machine stops, auth_flags bit 2 is never set, and timer_task_75 reaches its
+ deadline with no match.
+
+@4967
+ State 7: all four matched
+ -------------------------
+ Sets auth_flags bit 2, which is the only thing the state machine produces.
+ timer_task_75 turns it into a verdict; docs/region.md follows the chain.
+
+@365D
+ The ROM names its own chips
+ ---------------------------
+ Four strings sit together here, returned by the $6X Test family:
+
+     "for U/C"     the region note, the shorter sibling of str_area_note
+     "CXD2545Q"    twice over
+     "CXD1815Q"
+
+ So the firmware identifies its own hardware in plain text.  That is worth
+ more than it looks: the servo chip and the decoder were identified for this
+ project from pin behaviour and a datasheet, and the ROM turns out to name
+ both of them outright.  Nothing about the register maps in docs/servo.md
+ and docs/decoder.md depended on these strings, which makes them an
+ independent check on the whole hardware identification.
+
+ "CXD2545Q" appearing twice is probably one string per Test sub-command
+ rather than an oversight - the two copies are addressed separately.
+
+@364C
+ "for U/C"  -  the one region-specific string
+ --------------------------------------------
+ Seven bytes, returned by test_sub2.  Unlike the "Licensed by" table above
+ it, this string really does change with the region:
+
+     sc430925   "for Japan"
+     sc430929   "for Europe"      sc430930   "for U/C"
+     sc430939   "for Europe"      sc430940   "for U/C"
+     sc430943   "for Europe"      sc430944   "for U/C"
+
+ Those are exactly the three code-identical pairs the instruction-stream
+ diffing found, and this string is the whole difference between each pair.
+ "for Europe" is three bytes longer than "for U/C", so it shifts every
+ address above it - which is why two images with identical instruction
+ streams differ in a third of their bytes.
+
+ The gen-1 images, 424660 and 424666, carry none of these strings at all.
+
+@17D5
+ Sub Q field masks
+ -----------------
+ $80 $80 $40 $20 $0A $03 $02 $01 $01 - the masks and divisors subq_decode
+ uses to pull the Q channel's fields apart.  Constants in ROM rather than
+ shifts, which is cheaper on a core with no barrel shifter.
+
+@3549
+ Test's servo commands
+ ---------------------
+ The ten commands test_servo_raw lets the host send: $03, $02, $28, $2C,
+ $22, $23, $E8, $EA, $25, $21 - focus and tracking on and off, two track
+ jumps, two sled moves, kick and brake.  A factory test set.
+
+@44E7
+ Seek distance to jump count:  9 x 9
+ -----------------------------------
+ Eighty-one bytes, indexed by jump_calc_fwd as
+
+     9 * high_nibble(current minute) + high_nibble(distance in minutes)
+
+ so it is a two-dimensional table: rows are where the head is now, in tens
+ of minutes, and columns how far it has to go.
+
+     min 00-09   0F 20 2D 39 3F 44 49 4E 50
+     min 10-19   0A 0F 14 19 20 25 2B 32 00
+     min 20-29   08 0A 0F 14 19 1C 25 00 00
+     min 30-39   05 08 0A 0F 14 19 00 00 00
+     min 40-49   03 05 08 0A 0F 00 00 00 00
+     min 50-59   01 03 05 08 00 00 00 00 00
+     min 60-69   01 02 03 00 00 00 00 00 00
+     min 70-79   01 01 00 00 00 00 00 00 00
+     min 80-89   01 00 00 00 00 00 00 00 00
+
+ Two things in that shape confirm what it is.  It is **triangular**: the
+ zeros fill exactly the combinations that cannot happen, because you cannot
+ seek fifty minutes forward from minute forty of a seventy-four minute disc.
+ And the values fall down each column while rising along each row - a CD is
+ recorded at constant linear velocity, so a minute of playing time near the
+ centre spans many more tracks than a minute near the edge, and a seek of a
+ given duration therefore needs fewer jumps the further out you start.
+
+ So the table is the disc's geometry, tabulated.  Computing it would need a
+ square root; eighty-one bytes of ROM does not.
+
+@4558
+ Seek distance to jump count, backward
+ -------------------------------------
+ The same 9 x 9 layout and the same triangular shape, indexed the same way
+ except that jump_calc_back takes the row from read_min - the target - rather
+ than from the current position, which is the right origin when moving
+ inward.
+
+ Its values are larger throughout, so a backward seek of the same duration
+ is given more steps than a forward one.
+
+@49D2
+ Put the servo back after the licensed-disc check
+ ------------------------------------------------
+ Runs from auth_done.  Clears PORTD bit 7, sends $02, waits through wait_long,
+ then $47 and $40 - undoing the settings the check needed and leaving the
+ servo as normal playback expects it.
+
+@21A7
+ The auto-gain SENS wait, second set of limits
+ ---------------------------------------------
+ Same shape as spinup_sens_wait; limits $4000 and $2000, so it allows far
+ longer than the others.
+
+@4829
+ Clear the GetID response bytes
+ ------------------------------
+ Zeroes $01D0-$01D3 and $01D5 and resets three bits of $44.  Those four
+ bytes are the region characters GetID reports, so this is what makes the
+ drive answer "no disc identified" until a check has run.  Called at the end
+ of step 9.
+
+@421D
+ Send focus-control command $0C
+ ------------------------------
+ `lda #$0C` into servo_send, nothing else.  It has six to eight callers
+ across the start-up path, which is why it is a routine rather than two
+ inline instructions in each of them.
+
+@47EE
+ Send command $00 with a zero argument
+ -------------------------------------
+ A fixed call into porta_bus_write.  porta_bus_task ends a transfer with it
+ and test_porta_write uses it to close one down, so it reads as the bus's
+ deselect or stop.
+
+@47F7
+ Send command $30 with a zero argument
+ -------------------------------------
+ The other fixed porta_bus_write call.  test_porta_write issues it before a
+ write, so it reads as the counterpart that opens a transfer.
+
+@37BA
+ Turn the PORTA bus round to listen
+ ----------------------------------
+ Writes $06 to PORTA's direction register through the $3E bank, leaving the
+ data line an input while the clock and select stay driven.  porta_bus_task
+ calls this before sampling bit 0 to see whether a peer is present.
+
+@37C5
+ Let go of the PORTA bus
+ -----------------------
+ Direction register to $00: every pin an input, nothing driven.  This is the
+ idle state, and the bus sits here between transfers.
+
+@46EB
+ Read from the PORTA bus
+ -----------------------
+ The same three wires and the same bank-switched setup as porta_bus_write,
+ but the direction is $06 rather than $07 - one bit fewer driven, so the data
+ line is free for the peer to answer on - and the result comes back in
+ $88/$89 instead of being sent.
+
+@25BC
+ A serial bus master on PORTA, run as a background task
+ ------------------------------------------------------
+ task_tick calls this every tick, and it does one step of a transfer each
+ time rather than blocking.  $93 carries both halves of that state: bit 7
+ says a request is outstanding, and the low three bits are the step.
+
+ The step walk is: release the bus and sample it to see whether anything is
+ there (porta_bus_dir_in, then brclr0 $00), read a word back, then send the
+ eight payload words from $94-$9B one per tick, and finally clear the
+ request.  porta_bus_queue fills that payload; the counter in $9C is the
+ address the words are going to, and it steps with them.
+
+ This whole subsystem exists only up to sc430925.  sc430929 keeps the code
+ but stops calling it - dead_porta_dir6 and dead_porta_dir0 in
+ src/sc430930/deadcode.txt are its direction helpers, stranded - and
+ sc430938 deletes it.
+
+@4777
+ Send a command and a 16-bit argument over the PORTA bus
+ ------------------------------------------------------
+ Three wires, all bit-banged: PORTA bit 1 is data out, bit 2 is the clock,
+ and PORTC bit 5 is the select.  The command byte arrives in A and is parked
+ in $8F while the pins are set up, because setting the direction needs the
+ register bank switched and that costs A.
+
+ `bset0 $3E` is the bank switch: with it set, a store to $00 writes PORTA's
+ direction register rather than PORTA.  The sequence brackets itself in
+ sei/cli, since an interrupt arriving with the bank switched would see the
+ wrong registers entirely.
+
+ Bits go out most-significant first, `lsla` into carry and `bcs` to pick the
+ level - the opposite order from the CXD2545's command bus, which shifts out
+ of the bottom with `rora`.  The direction register is left at $00 on the way
+ out, so the port is all-input between transfers.
+
+@3BD5
+ Finish a response and interrupt the host
+ ----------------------------------------
+ Three instructions - resp_tail_a, resp_tail_b, then host_int3 - and fifteen
+ callers, which is why it is a routine.  Every command that returns data ends
+ here, so the acknowledge interrupt is raised in exactly one place.
+
+@27E9
+ The retry path's SENS wait
+ --------------------------
+ Same shape as spinup_sens_wait; limits $2000 and $2000, the only member of
+ the family with both equal.  sens_wait_arg_save preserves the counters
+ before this runs.
+
+@279C
+ Keep a copy of the wait counters
+ --------------------------------
+ Copies $88-$8B to $021A-$021D before a SENS wait consumes them.  The wait
+ decrements them in place, so without this the caller could not tell
+ afterwards how much of its budget had gone.
+
+@41DF
+ Trampoline into send_reg34
+ --------------------------
+ A single jsr.  It exists because two callers reach it by a branch that
+ cannot span the distance to send_reg34 itself.
+
+@1139
+ Send the sled home if reset asked for it
+ ----------------------------------------
+ Two instructions: if $40 bit 0 is set, fall into sled_home, otherwise
+ return.  reset uses it so the cold-start path and the normal one can share
+ sled_home without reset having to know when a home is wanted.
+
+@41E2
+ Put the sled kick back to its resting values
+ --------------------------------------------
+ Sends $3F and $30, then zeroes $01E9 and $01EA - the two bytes the
+ sens_wait family builds its command from - and clears $4A bit 0.  Run at
+ the end of step 6, so the next operation starts from a known kick level
+ rather than inheriting one.
+
+@21E5
+ Issue a servo command and wait on SENS, with two budgets
+ --------------------------------------------------------
+ The family of routines shaped like this one - spinup_sens_wait,
+ autogain_sens_wait_a and _b, retry_sens_wait - all do the same thing with
+ different limits: clear $40 bit 4, load a pair of 16-bit counters into
+ $88-$8B, send a command built from $01E9 or $01EA plus $30, then poll SENS.
+
+ The two counters are spent differently.  $88/$89 runs down on every pass,
+ so it bounds the total wait; $8A/$8B only runs down while SENS is asserted,
+ so it bounds how long the condition may persist.  Whichever empties first
+ ends the wait, and they leave by different exits - the SENS budget expiring
+ sets $40 bit 4, the total budget expiring does not - so the caller can tell
+ a stuck line from a slow one.
+
+ This one is disc_spinup's, with limits $0800 and $0080.
+
+@3745
+ Host test command: read over the PORTA bus
+ ------------------------------------------
+ One of the handlers spindle_mode dispatches.  It takes the address from the
+ command's own parameter bytes, masks it, calls porta_bus_read, and pushes
+ what came back to the host through decoder register $17.
+
+ So the test command set exposes this bus directly to the PlayStation side,
+ which is what you would want for bringing a board up on the bench.
+
+@3666
+ Host test command: write over the PORTA bus
+ -------------------------------------------
+ The write half of the pair.  $01E1's low nibble picks the subcommand, the
+ address and data come out of $01E2-$01E4, and bit 6 of the address byte is
+ set (`ora #$40`) to mark the transfer a write - the same bit porta_bus_queue
+ sets.
+
+ Between the write and the reply it waits $1E ticks, turns the bus round with
+ porta_bus_dir_in, and samples bit 0 for an acknowledgement; nothing there
+ and it answers the host with error $07.
+
+@378F
+ Host test command: return the stored parameters
+ -----------------------------------------------
+ One of the handlers test_family_5x dispatches.  Reads $01E3/$01E4 into
+ $88/$89 by way of two subcommand checks on $88, and reports them.
+
+@1D46
+ Count $9E down, unless the drive is busy
+ ----------------------------------------
+ From task_tick.  Three bits of $43 - 5, 6 and 7 - each hold the countdown
+ off, so any of the operations they stand for suspends it; otherwise $9E
+ decrements and reaching zero sets $46 bit 4 and reloads $1E.
+
+@41C1
+ Spin for 255 ticks
+ ------------------
+ `ldx #$FF` then into wait_ticks.  In sc430930 this routine exists but
+ nothing calls it (dead_wait255 in src/sc430930/deadcode.txt); here it is
+ live, which is a good illustration of why a block being dead in one image
+ says nothing about the next.
+
+@4A1D
+ Spin for A times four lots of 255 ticks
+ ---------------------------------------
+ Four wait_255 calls in a loop counted by A, so the caller gets a coarse
+ delay in units of about a thousand ticks without needing a 16-bit counter.
+
+=1009 on-chip timers and the periodic tick
+=100C port data registers
+=100F port directions, interrupt mask, SPI
+=1016 $0040-$00BF, $0100-$023F; the stack at $00C0-$00FF is left alone
+=102A PORTA is driven, so turn it around first
+=1062 function spec $9B: DSPB clear, so normal-speed playback
+=2D5E the command byte
+=2D6A $1C Reset: acknowledge, then restart the controller
+=2D7A $1F and up are not commands
+=2D90 one parameter byte, until reg $11 bit 4 clears
+=2DB2 expected parameter count for this command
+=2DB5 does the host agree?
+=2DC9 rejected if it comes back with carry set
+=2DCE and this one does not return here
+=2F60 taken only when the low nibble is $A-$F, the invalid case
+=40F4 one cycle for the decoder to drive the bus
+=40FE bank the direction registers in
+=4102 PORTA all outputs
+=4107 drive the data
+=4115 and back to inputs
+=414E ~A + [X] is A - [X], with the carry coming out as a borrow
+=4155 decimal correction across a decade
+=4336 XLAT: latch the command just shifted
+=4341 bit 0 of A goes out first
+=435D a frame borrow is +75, which modulo 100 is -25
+=4376 a second borrow is +60, which modulo 100 is -40
+=4397 frames roll over at 75
+=43BA seconds roll over at 60
+=4823 only if the authentication machine is enabled
+=48DF PORTB bit 1 into the carry, then into auth_shift
+=48F8 the data bits arrive inverted; see the auth_init block
+=4900 against str_region

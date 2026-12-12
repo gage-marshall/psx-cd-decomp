@@ -31,10 +31,6 @@
 396A  str_entertainment
 399A  str_of_area
 3B24  tbl_error_code
-3F9B  host_int3
-3FA4  host_int4
-3FAD  host_int5
-3FB6  host_int_raise
 43DC  tbl_jump_fwd
 444D  tbl_jump_back
 4B58  tbl_auth_state
@@ -449,8 +445,6 @@
 3EF9  dec_restart           
 3F07  set_mode_cdrom        
 3F48  set_mode_cdda         
-3F89  host_int1             
-3F92  host_int2             
 3FC4  dec_read              
 3FD0  dec_write             
 3FF4  dec_read_status       
@@ -551,3 +545,21 @@
 4D31  sens_read_8           
 4D33  sens_read_byte        
 4D42  aux_write             
+
+# --- host interrupt raisers, by the code each writes (tools/hostint.py) ---
+3F89  host_int1
+3F92  host_int2
+3F9B  host_int3
+3FA4  host_int4
+3FAD  host_int5
+3FB6  host_int_raise
+
+# --- by jump-table slot (tools/tabmap.py) ---
+340A  tbl_test_family       # table base
+
+# --- data labels matched on contents (tools/datmap.py) ---
+3983  str_note_america
+39A4  str_note_europe
+39B4  str_of_japan
+39BB  str_note_japan
+42F6  bin_to_bcd

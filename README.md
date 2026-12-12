@@ -3,19 +3,24 @@
 A source reconstruction of the PlayStation CD-ROM drive controller firmware:
 the Motorola 68HC05 mask ROM inside the drive, not the console's main CPU.
 
-`sc430930` (SCPH-5501, January 1997) is complete — every one of its 16,896
-bytes is assembled from commented source and verified byte-identical to the
-ROM. `sc430943` builds from the same shared monitor module and register
-header.
+**All fifteen images are complete.** Every one of their 16,896 bytes is
+assembled from commented source and verified byte-identical to the ROM, from
+`424666` (SCPH-1000, November 1994) to `sc430944` (SCPH-9001, 1999). They
+share one monitor module per generation and one register header.
 
 ```
-  sc430930   $1000-$4FFF  OK      sc430943   $1000-$4FFF  OK
-  sc430930   $FE00-$FFFF  OK      sc430943   $FE00-$FFFF  OK
-  19 declared-dead ranges checked — all still unreachable
+  30 of 30 range checks OK        (15 images x 2 ranges, byte identical)
+  266 declared-dead ranges checked — all still unreachable
 
-  294 routines, 294 named (100%), 294 commented (100%)
-  345 block comments, median 46 words
+  4260 routines, 4260 named (100%), 4260 commented (100%)
+  4751 block comments
+  0 generated labels left anywhere in the tree
 ```
+
+Nothing in the fifteen source trees is still called `sub_1234`, `loc_5678`,
+`dat_9ABC` or `ram_7F`: every routine, data table, string and RAM variable
+carries a name that says what it is, or - in the few cases the bytes do not
+settle - a name that says what is known and a comment that says what is not.
 
 The goal is understanding rather than byte parity, but byte parity is how the
 understanding is checked: if a claim about what an instruction does is wrong,
@@ -30,22 +35,38 @@ roms/                 the 15 dumps, .s19 and flat .bin (MAME-canonical, CRC veri
 src/hardware.inc      register and memory-map equates, shared
 src/monitor.asm       the $FE00 boot ROM and debug monitor — byte-identical
                         across all twelve SC4309xx images
-src/sc430930/
+src/monitor_gen1.asm  the gen-1 monitor, $FE00-$FFD7 — byte-identical across
+                        the three 4246xx images, and sharing only 6 of its
+                        452 bytes with the gen-2 one
+src/shared_names.txt  fingerprint -> name, applied tree-wide
+src/shared_notes.txt  name -> block comment, applied tree-wide
+src/<image>/
   image.asm           build entry point: cpu, includes, per-image tail
   main.asm            generated — do not edit by hand
   ram.inc             generated RAM equates
-  symbols.txt         address -> name            } the hand-written
-  notes.txt           address -> commentary      }   inputs
-  deadcode.txt        unreachable ranges to disassemble anyway
+  symbols.txt         generated: ported names plus the passes below
+  notes.txt           generated: ported commentary
+  extra.txt           hand-written names for this image alone, applied last
+  deadcode.txt        verified-unreachable ranges, disassembled anyway
 docs/                 the register maps, command table, state machines, and
                         the CXD2545 / CXD1199AQ datasheets the work rests on
 tools/                the analysis and emission pipeline
 NOTES.md              the full findings log, including every correction made
 ```
 
-`main.asm` is **generated**. Names live in `symbols.txt` and commentary in
-`notes.txt`, so regenerating re-applies them; editing `main.asm` directly
-loses the edit on the next build.
+`main.asm` is **generated**, and so are `symbols.txt` and `notes.txt` for
+every image but the reference. Editing any of them loses the edit on the next
+build. The hand-written inputs are:
+
+- `src/sc430930/symbols.txt` and `notes.txt` — the reference image
+- `src/shared_names.txt` — a name keyed by a routine's structural
+  fingerprint, so it reaches every image containing that routine
+- `src/shared_notes.txt` — a block comment keyed by routine *name*, so it
+  follows the name wherever it lands
+- `src/<image>/extra.txt` — names for one image only: data labels, RAM
+  variables, and anything the matcher gets wrong
+
+`tools/port.sh <image>` runs the whole pipeline for one image.
 
 ## Building
 
@@ -78,6 +99,18 @@ python3 -I tools/emit.py build/sc430930.bin \
 | | |
 |---|---|
 | `srec.py` | S-record parser; validates every length byte and checksum |
+| `port.sh` | the per-image pipeline: match, name, comment, emit, verify |
+| `match.py` | cross-image routine matcher; ports names by structural fingerprint |
+| `portnotes.py` | re-keys commentary from one image's addresses to another's |
+| `cmdmap.py` | names host-command handlers by dispatch slot |
+| `seqmap.py` | names start-up handlers by sequence-table slot |
+| `tabmap.py` | names routines by slot in any paired jump table |
+| `vecnames.py` | names interrupt handlers by vector slot |
+| `hostint.py` | names the host-interrupt raisers by the code each writes |
+| `callpos.py` | names a routine by its position in a named caller's call sequence |
+| `datmap.py` | names data labels by matching their contents |
+| `portdead.py` | proposes dead blocks, then verifies each with `audit.py` |
+| `coverage.py` | per-image naming and commentary coverage |
 | `hc05.py` | 68HC05 disassembler, sweeper, and dispatch-table follower |
 | `emit.py` | the centre of the pipeline: emits byte-exact ASL with names and commentary |
 | `audit.py` | reachability closure; tests a span for every way it could be touched |
@@ -87,6 +120,12 @@ python3 -I tools/emit.py build/sc430930.bin \
 | `servo.py` | decodes every CXD2545 command the firmware sends |
 | `flagmap.py` | per-bit set/clear/test census of the flag bytes |
 | `build.py`, `verify.sh` | assemble and diff against the ROM |
+
+Names are placed by position wherever position is available — a dispatch
+slot, a vector slot, a sequence slot, a call position inside an already-named
+caller — because those are exact. Structural similarity is only a fallback,
+and it has been wrong: it once identified `cmd_readtoc` as `cmd_init`, the two
+sharing a four-instruction prologue.
 
 ## A note on the target
 
@@ -103,6 +142,8 @@ Two things to keep in mind when reading the source:
   "branch if A >= M". Getting this backwards inverts the sense of most error
   checks in the image, and it did once.
 - **`SBC` subtracts the carry too**, so `sec / sbc #$82` is `A - $83`.
+- **`BRSET`/`BRCLR` copy the tested bit into the carry**, which both UART
+  loops rely on to shift a sampled pin straight into a register.
 
 See `NOTES.md` for the findings in full, and for the corrections — several
 early conclusions were wrong and are recorded as such rather than quietly

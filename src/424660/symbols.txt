@@ -1,0 +1,531 @@
+# symbols for 424660.bin, ported from sc430930.bin by tools/match.py
+# 208 of 229 routines named.  21 had no counterpart in the reference and need
+# naming by hand; 11 were ambiguous on structure and were resolved by address order.
+# 68 came from src/shared_names.txt - code this image has and the reference does not.
+
+# --- data labels, located through a referencing instruction (12 placed, 33 not) ---
+1E02  tbl_seq_done
+1E3C  tbl_seq_run
+3229  tbl_test_servo_cmd
+3246  tbl_test_sub2
+3500  tbl_error_code
+3D89  tbl_jump_fwd
+3DFA  tbl_jump_back
+4109  tbl_auth_state
+4252  str_region
+
+# --- RAM, copied by address from the reference (214 names) ---
+0040  drive_flags
+0041  servo_flags
+0042  seek_flags
+0043  audio_flags
+0044  auth_flags
+0045  read_flags
+0046  sector_flags
+0047  req_flags
+0048  sled_flags
+0049  op_flags
+004A  gain_flags
+004B  tick_flag
+004C  subq_flags
+004D  track_min
+004E  track_sec
+004F  track_frame
+0050  subq_ctladr
+0051  subq_tno
+0052  subq_index
+0053  subq_min
+0054  subq_sec
+0055  subq_frame
+0056  subq_zero
+0057  subq_amin
+0058  subq_asec
+0059  subq_aframe
+005A  subq_peak_hi
+005B  subq_peak_lo
+005C  timer_subq
+005D  read_min
+005E  read_sec
+005F  read_frame
+0060  tick_phase
+0061  seq_timer
+0062  timer_62
+0063  timer_63
+0064  timer_64
+0066  timer_66
+0067  timer_speed
+0068  timer_68
+0069  timer_69
+006A  disc_present
+006B  recovery_code
+006C  seq_step
+006D  drive_state
+006E  filter_file
+006F  filter_chan
+0070  timer_70
+0071  timer_71
+0072  timer_72
+0073  timer_73
+0074  timer_74
+0075  timer_75
+0076  timer_76
+0077  timer_77
+0079  misc_79
+007A  seek_tmp
+007B  sector_hi
+007C  sector_lo
+007D  seek_dist_min
+007E  seek_dist_sec
+007F  seek_dist_frame
+0080  hdr_min
+0081  hdr_sec
+0082  hdr_frame
+0083  hdr_mode
+0084  subhdr_file
+0085  subhdr_chan
+0086  subhdr_submode
+0087  subhdr_coding
+0088  servo_arg0
+0089  servo_arg1
+008A  servo_tmp
+008B  arg_b0
+008C  arg_b1
+008D  arg_b2
+008E  arg_tmp
+008F  arg_index
+0090  disc_flags
+0091  id_byte0
+0092  id_byte1
+009D  retry_counter
+009E  level_tmp
+009F  unlock_flags
+00A0  level_a0
+00A1  level_a1
+00A2  level_a2
+00A3  level_a3
+00A4  level_a4
+00A5  level_a5
+00A6  level_acc
+00A7  level_acc2
+00A8  level_a8
+00A9  level_a9
+00AA  level_aa
+00AC  level_ac
+00B0  dec_reg00
+00B1  dec_reg01
+00B2  dec_reg02
+00B3  dec_reg07
+00B5  dec_reg11
+00B6  dec_mode_shadow
+00B7  dec_ctrl
+00B8  dec_b8
+00B9  host_int_code
+00BA  dec_ctrl0A
+00BB  drive_mode
+00BC  status
+00BD  err_id
+00BE  err_seek
+00BF  err_code
+0100  toc_table
+0101  toc_entry_hi
+0102  peak_value
+0103  peak_field_a
+0104  peak_field_b
+0105  entry_index
+0106  toc_scratch0
+0107  toc_scratch1
+0108  toc_scratch2
+0109  toc_scratch3
+010A  toc_scratch4
+010E  timer_010E
+010F  timer_010F
+0110  entry_tbl_pos
+0130  entry_tbl_neg
+01C6  toc_first_track
+01C7  toc_last_track
+01C8  leadout_min
+01C9  leadout_sec
+01CA  leadout_frame
+01CB  seek_tgt_min
+01CC  seek_tgt_sec
+01CD  seek_tgt_frame
+01CE  sled_pos_hi
+01CF  sled_pos
+01D0  auth_rx
+01D1  auth_rx1
+01D2  auth_rx2
+01D3  auth_rx3
+01D4  auth_shift
+01D5  auth_state
+01D6  auth_timer
+01D7  auth_index
+01D8  auth_attempts
+01D9  auth_matches
+01DD  last_hdr_min
+01DE  last_hdr_sec
+01DF  last_hdr_frame
+01E0  cmd_code
+01E1  cmd_param0
+01E2  cmd_param1
+01E3  cmd_param2
+01E4  cmd_param3
+01E5  cmd_param4
+01E9  dead_focus_arg
+01ED  loc_min
+01EE  loc_sec
+01EF  loc_frame
+01F0  dec_out0
+01F1  dec_out1
+01F2  dec_out2
+01F3  dec_out3
+01F4  dec_out4
+01F5  dec_out5
+01F6  dec_out6
+01F7  dec_out7
+01F8  resp_f8
+01F9  track_lo
+01FA  track_hi
+01FB  bcd_tmp
+01FC  bcd_savex
+01FD  msf_res_min
+01FE  msf_res_sec
+01FF  msf_res_frame
+0200  resp_buf
+0202  resp_buf2
+020C  pending_op
+020D  subq_phase
+020E  subq_phase2
+0210  pos_ctladr
+0211  pos_tno
+0212  pos_index
+0213  pos_tmin
+0214  pos_tsec
+0215  pos_tframe
+0216  pos_zero
+0217  pos_min
+0218  pos_sec
+0219  pos_frame
+0220  last_min
+0221  last_sec
+0222  last_frame
+0223  last_mode
+0224  save_224
+0225  save_225
+0226  option_flags
+0227  save_227
+0228  save_228
+0229  timer_0229
+022A  timer_022A
+0230  ext_param_buf
+0231  cal_0
+0232  cal_1
+0233  cal_2
+0234  cal_3
+0235  cal_4
+0236  cal_5
+0237  cal_6
+0238  ext_buf0
+0239  ext_buf1
+023A  ext_buf2
+023B  ext_buf3
+023C  ext_buf4
+1000  reset                 
+1099  init_timers           
+10B2  init_port_dirs        
+10CF  init_ports            
+10E4  clear_ram             
+1138  sled_home             
+1161  audio_gfs_check       
+1189  lead_in_check         
+11AD  track_pos_update      
+12C9  subq_save             
+12D7  subq_leadout          
+136C  subq_read             
+14A3  pos_build             
+14D2  pos_build_settled     
+1501  subq_decode           
+161D  subq_phase_reset      
+1624  subq_phase_clear      
+1632  toc_read              
+18B0  track_time_calc       
+18D3  track_bound_cmp       
+18E7  set_bound_flag        
+18F4  msf_to_sectors        
+1948  accum_add             
+1956  seek_time_lookup      
+1AC5  seek_execute          
+1C67  divide                
+1C90  task_tick             
+1CE0  timer_task_5C         
+1D05  timer_task_64         
+1D1D  lid_task              
+1D7A  drive_start           
+1D98  seq_watchdog          
+1DCD  speed_task            
+1DE9  servo_seq_tick        
+1E38  seq_run_dispatch      
+1EAE  spindle_start         
+1F3D  seq_step7_done        
+2060  autoseq_wait_fast     
+20AE  autogain_sens_wait_a  
+20EC  spinup_sens_wait      
+212E  set_speed_double      
+2175  set_speed_single      
+21E8  set_mode_on_gfs       
+2206  set_mode_on_gfs_x2    
+2226  seq_step16            
+2232  spindle_brake         
+223B  seq_step17_done       
+2262  timer_task_72         
+2294  autogain_four         
+22E8  focus_ok_check        
+233D  seek_settle           
+242A  stuck_recovery_tick   
+248F  porta_bus_task        
+250D  audio_track_move      
+2558  timer_task_75         
+25B4  timer_task_76         
+25C7  timer_task_66         
+25D2  spindle_stop          
+25E0  audio_state_check     
+25EC  play_from_first_track 
+262E  audio_apply           
+265B  audio_stop            
+2672  playback_reset        
+268B  set_state_starting    
+268F  status_clear_active   
+26D1  set_track_range       
+270A  leadout_check         
+2716  audio_ramp            
+2743  dec_init              
+27D5  task_decoder          
+2873  dec_status_07         
+28C3  dec_filter_set        
+28E1  mode_from_ctladr      
+28E8  ret_nop1                ; ambiguous: 3 routines share this shape, taken in address order
+28E9  ret_nop2                ; ambiguous: 3 routines share this shape, taken in address order
+28EA  sector_gate           
+290C  sector_read_header    
+29E0  sector_mode_check     
+2A05  sector_msf_check      
+2A4A  sector_msf_check2     
+2A9D  sector_header_save    
+2ACA  host_command_exec     
+2C36  check_playing         
+2C40  check_playing_data    
+2C4E  check_ready           
+2C72  check_shell           
+2C75  check_always_ok       
+2C77  cmd_getstat           
+2C80  cmd_setloc            
+2CC1  bcd_valid             
+2D84  cmd_reads             
+2DD1  cmd_motoron           
+2DF2  cmd_stop              
+2E1F  cmd_pause             
+2E49  cmd_init              
+2E94  cmd_mute                ; ambiguous: 4 routines share this shape, taken in address order
+2E9A  audio_mute            
+2EAB  cmd_demute              ; ambiguous: 4 routines share this shape, taken in address order
+2EB1  audio_demute          
+2ECE  cmd_setmode           
+2ED6  cmd_getparam          
+2F33  cmd_getlocp           
+2F68  cmd_getlocl           
+2FC1  cmd_gettn             
+2FFA  cmd_gettd             
+3050  cmd_seekp             
+307B  cmd_seekl             
+30AC  cmd_unused              ; ambiguous: 3 routines share this shape, taken in address order
+30CC  send_error_04           ; ambiguous: 2 routines share this shape, taken in address order
+30D1  spindle_mode          
+31F5  test_servo_raw        
+3233  test_dispatch         
+32AE  test_porta_write      
+338D  test_porta_read       
+33BE  test_family_5x        
+33D7  test_sub1             
+3402  porta_bus_dir_in      
+340D  porta_bus_dir_off     
+3418  test_family_6x        
+3456  cmd_getid             
+3476  cmd_complete          
+3491  resp_tail_a           
+34A0  resp_tail_b           
+34AE  resp_fifo_clear       
+34BC  send_error            
+34E6  send_error_seek       
+3508  resp_error_extra      
+351B  cmd_reset               ; ambiguous: 4 routines share this shape, taken in address order
+3521  seek_start_check      
+355F  error_recovery        
+366C  seek_progress         
+3703  sector_seek_cmp1      
+3754  sector_seek_cmp2      
+37B2  seek_retry            
+37FF  level_calc            
+3883  dec_wait_ready        
+38D1  dec_restart           
+38DF  set_mode_cdrom        
+3920  set_mode_cdda         
+399C  dec_read              
+39A8  dec_write             
+39CC  dec_read_status       
+39DF  bcd_adjust            
+39ED  bcd_adj_add           
+39F9  bcd_sub               
+3A06  bcd_adj_sub             ; ambiguous: 2 routines share this shape, taken in address order
+3A0B  bcd_sbc               
+3A18  bcd_adj_sbc           
+3A48  toc_table_clear       
+3A5A  spi_read_byte         
+3A72  wait_ticks            
+3A7D  autoseq_wait          
+3A8A  servo_cfg_a           
+3AA4  clv_config            
+3AAE  spindle_off           
+3AB3  servo_all_off         
+3AC1  send_reg34              ; ambiguous: 3 routines share this shape, taken in address order
+3ACB  dec_ctrl_set20        
+3ADC  dec_ctrl_update       
+3AEF  track_seek_setup      
+3B35  drive_state_0C        
+3B41  tracking_monitor      
+3B67  drive_reset_state     
+3B9E  toc_entry_get         
+3BB4  toc_index             
+3BBB  clv_mode_pick         
+3BC6  servo_send24          
+3BD4  servo_send16          
+3BDC  servo_send            
+3BEA  servo_shift           
+3BFD  msf_sub               
+3C37  msf_add               
+3C85  bcd_inc               
+3C92  bcd_to_bin            
+3CEE  msf_cmp               
+3CFF  first_track           
+3D08  last_track            
+3D38  track_valid           
+3D50  send_seek_error_04      ; ambiguous: 2 routines share this shape, taken in address order
+3D55  jump_calc             
+3D69  jump_calc_fwd         
+3DDA  jump_calc_back        
+3E4B  op_complete           
+3E5A  resp_push_status_x    
+3EB5  resp_build_id         
+3F0C  req_resp_status       
+3F0F  resp_push_status      
+3F37  resp_push_status_err  
+3F84  delay_acc             
+3F89  porta_bus_read        
+4015  porta_bus_write       
+408C  porta_bus_cmd_00      
+4095  porta_bus_cmd_30      
+40BC  irq_ignore            
+40C7  discid_clear          
+40DE  auth_init             
+40FB  auth_disable          
+40FE  auth_dispatch         
+4121  auth_reset            
+412E  auth_wait_idle        
+4150  auth_wait_start       
+416E  auth_shift_in         
+4193  auth_compare          
+41C7  auth_gap              
+41E0  auth_next_byte        
+4205  auth_done             
+
+# --- 1 routine(s) matched a reference name already used here, and are left unnamed: ---
+# $3AC6 also looked like send_reg34
+
+# --- host interrupt raisers, by the code each writes (tools/hostint.py) ---
+3961  host_int1
+396A  host_int2
+3973  host_int3
+397C  host_int4
+3985  host_int5
+398E  host_int_raise
+
+# --- interrupt handlers, by vector slot (tools/vecnames.py) ---
+40BD  irq_tick
+
+# --- by dispatch slot (tools/cmdmap.py) ---
+2B5E  tbl_cmd_operation     # table base
+2B79  tbl_cmd_argcount      # table base
+2B94  tbl_cmd_check         # table base
+2BE5  tbl_cmd_handler       # table base
+2C60  check_session         # 10 instrs
+2CCF  cmd_play              # 42 instrs
+2D34  cmd_forward           # 15 instrs
+2D57  cmd_backward          # 15 instrs
+2D7A  cmd_readn             # 4 instrs
+2EBB  cmd_setfilter         # 8 instrs
+2F93  cmd_setsession        # 21 instrs
+30AD  cmd_test              # 15 instrs
+
+# --- by sequence-table slot (tools/seqmap.py) ---
+1E9F  seq_step1_done        # 7 instrs
+1ED8  focus_search          # 5 instrs
+1EE3  seq_step5_done        # 10 instrs
+1EFC  seq_step6_done        # 27 instrs
+1F3F  servo_on              # 39 instrs
+1FA2  autogain_step         # 28 instrs
+1FE6  autogain_step2        # 11 instrs
+1FFF  disc_spinup           # 27 instrs
+203F  seq_step9_done        # 14 instrs
+224F  seq_step18_done       # 8 instrs
+
+# --- data labels matched on contents (tools/datmap.py) ---
+177E  tbl_subq_masks
+19B6  tbl_seek_time
+3CAA  bin_to_bcd
+
+# --- names for this image only (applied after the ported symbols) ---
+1134  sled_home_if_flagged
+3AC6  focus_ctrl_0C
+
+# --- the PORTA serial bus (see porta_bus_task) ---
+# $93 holds both halves of the task's state: bit 7 is "request outstanding",
+# the low three bits are the step.  $94-$9B are the eight payload bytes
+# porta_bus_queue fills, and $9C the address they are going to.
+0093  porta_bus_state
+0094  porta_bus_buf0
+0095  porta_bus_buf1
+0096  porta_bus_buf2
+0097  porta_bus_buf3
+0098  porta_bus_buf4
+0099  porta_bus_buf5
+009A  porta_bus_buf6
+009B  porta_bus_buf7
+009C  porta_bus_addr
+
+# --- the SENS-wait family (see spinup_sens_wait) ---
+# $01E9 and $01EA are added to $30 to build the command each wait issues.
+# $021A-$021E keep a copy of the counters, which the wait itself consumes.
+01E9  sens_cmd_base1
+01EA  sens_cmd_base2
+021A  sens_wait_save0
+021B  sens_wait_save1
+021C  sens_wait_save2
+021D  sens_wait_save3
+021E  sens_wait_save4
+
+# --- data labels named from their contents and targets ---
+1095  fw_year
+1096  fw_month
+1097  fw_day
+1098  fw_version
+30D3  tbl_test_family
+33CE  tbl_test_ack
+
+# --- counters the start-up path shares ---
+# $01EB and $01EC are a pair of attempt counters: seq_step6_done seeds both,
+# and autogain_step, autogain_step2 and disc_spinup spend them.  Every
+# routine that touches one touches the other the same way, so which of the
+# two belongs to which phase is not something the code settles.
+# $78 is a countdown set by timer_task_9E and cmd_reads and spent by
+# spindle_kick_stop.
+01EB  start_tries1
+01EC  start_tries2
+020F  audio_move_save

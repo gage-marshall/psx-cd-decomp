@@ -1,0 +1,639 @@
+# Block comments keyed by routine name, for routines sc430930 does not
+# have.  One block serves every image carrying that routine.
+
+@porta_bus_task
+ A serial bus master on PORTA, run as a background task
+ ------------------------------------------------------
+ task_tick calls this every tick, and it does one step of a transfer each
+ time rather than blocking.  $93 carries both halves of that state: bit 7
+ says a request is outstanding, and the low three bits are the step.
+
+ The step walk is: release the bus and sample it to see whether anything is
+ there (porta_bus_dir_in, then brclr0 $00), read a word back, then send the
+ eight payload words from $94-$9B one per tick, and finally clear the
+ request.  porta_bus_queue fills that payload; the counter in $9C is the
+ address the words are going to, and it steps with them.
+
+ This whole subsystem exists only up to sc430925.  sc430929 keeps the code
+ but stops calling it - dead_porta_dir6 and dead_porta_dir0 in
+ src/sc430930/deadcode.txt are its direction helpers, stranded - and
+ sc430938 deletes it.
+
+@porta_bus_write
+ Send a command and a 16-bit argument over the PORTA bus
+ ------------------------------------------------------
+ Three wires, all bit-banged: PORTA bit 1 is data out, bit 2 is the clock,
+ and PORTC bit 5 is the select.  The command byte arrives in A and is parked
+ in $8F while the pins are set up, because setting the direction needs the
+ register bank switched and that costs A.
+
+ `bset0 $3E` is the bank switch: with it set, a store to $00 writes PORTA's
+ direction register rather than PORTA.  The sequence brackets itself in
+ sei/cli, since an interrupt arriving with the bank switched would see the
+ wrong registers entirely.
+
+ Bits go out most-significant first, `lsla` into carry and `bcs` to pick the
+ level - the opposite order from the CXD2545's command bus, which shifts out
+ of the bottom with `rora`.  The direction register is left at $00 on the way
+ out, so the port is all-input between transfers.
+
+@porta_bus_read
+ Read from the PORTA bus
+ -----------------------
+ The same three wires and the same bank-switched setup as porta_bus_write,
+ but the direction is $06 rather than $07 - one bit fewer driven, so the data
+ line is free for the peer to answer on - and the result comes back in
+ $88/$89 instead of being sent.
+
+@porta_bus_dir_in
+ Turn the PORTA bus round to listen
+ ----------------------------------
+ Writes $06 to PORTA's direction register through the $3E bank, leaving the
+ data line an input while the clock and select stay driven.  porta_bus_task
+ calls this before sampling bit 0 to see whether a peer is present.
+
+@porta_bus_dir_off
+ Let go of the PORTA bus
+ -----------------------
+ Direction register to $00: every pin an input, nothing driven.  This is the
+ idle state, and the bus sits here between transfers.
+
+@porta_bus_cmd_00
+ Send command $00 with a zero argument
+ -------------------------------------
+ A fixed call into porta_bus_write.  porta_bus_task ends a transfer with it
+ and test_porta_write uses it to close one down, so it reads as the bus's
+ deselect or stop.
+
+@porta_bus_cmd_30
+ Send command $30 with a zero argument
+ -------------------------------------
+ The other fixed porta_bus_write call.  test_porta_write issues it before a
+ write, so it reads as the counterpart that opens a transfer.
+
+@test_porta_read
+ Host test command: read over the PORTA bus
+ ------------------------------------------
+ One of the handlers spindle_mode dispatches.  It takes the address from the
+ command's own parameter bytes, masks it, calls porta_bus_read, and pushes
+ what came back to the host through decoder register $17.
+
+ So the test command set exposes this bus directly to the PlayStation side,
+ which is what you would want for bringing a board up on the bench.
+
+@test_porta_write
+ Host test command: write over the PORTA bus
+ -------------------------------------------
+ The write half of the pair.  $01E1's low nibble picks the subcommand, the
+ address and data come out of $01E2-$01E4, and bit 6 of the address byte is
+ set (`ora #$40`) to mark the transfer a write - the same bit porta_bus_queue
+ sets.
+
+ Between the write and the reply it waits $1E ticks, turns the bus round with
+ porta_bus_dir_in, and samples bit 0 for an acknowledgement; nothing there
+ and it answers the host with error $07.
+
+@auth_sce_task
+ The 938+ licensed-disc check, state 7
+ -------------------------------------
+ From sc430938 the check no longer compares against a stored string: it
+ recognises "SCEI"/"SCEE"/"SCEA" one character at a time, a state per
+ character, so the string itself never appears in the ROM.  See
+ docs/region.md for the whole picture, including which slot of
+ tbl_auth_state each state occupies and what the older firmware did there.
+
+ This state is the one that runs once the four characters are in.  It checks
+ $01D8 for the terminator, hands off to auth_sce_config, and arms the $022F
+ retry budget.
+
+@auth_sce_reset
+ Give up and start the string over
+ ---------------------------------
+ State 0, and every failure path's destination.  Zeroes $01D0-$01D3 - the
+ four characters recognised so far, which are also the last four bytes of
+ the GetID response - clears the attempt counter, and sets the step back to
+ 1.  A character that does not match sends the machine here, so a disc has
+ to deliver the four in a row to get anywhere.
+
+@auth_sce_idle
+ Wait for the stream to start
+ ----------------------------
+ State 1.  Holds until $022F says a transfer is live, and clears the four
+ characters again on the way through, so a run that stops half way cannot
+ leave two valid characters behind for the next one to finish.
+
+@auth_sce_s
+ Match 'S'
+ ---------
+ State 2, and the first of the four character states.  `cmp #$53` is the
+ letter - there is no string to point at.  A match stores it to $01D0 and
+ advances; anything else goes back to auth_sce_reset.
+
+ This state also carries the patience: $022E counts attempts and gives up at
+ $0F, so a disc that never produces an 'S' is abandoned rather than retried
+ for ever.
+
+@auth_sce_c
+ Match 'C'
+ ---------
+ State 3.  `cmp #$43`, stored to $01D1.  Same shape as auth_sce_s without
+ the attempt counter, since by here a run is already under way.
+
+@auth_sce_e
+ Match 'E'
+ ---------
+ State 4.  `cmp #$45`, stored to $01D2.
+
+@auth_sce_region
+ Match the region letter
+ -----------------------
+ State 5, and the only state whose immediate differs between images: $49 for
+ 'I', $45 for 'E', $41 for 'A', agreeing with each model's region.  Stored to
+ $01D3, the last of the four.
+
+ This is where a disc from the wrong region stops - and because the letter is
+ an operand rather than a table entry, the region of a ROM is this one byte.
+
+@auth_sce_advance
+ Step the frame counter between characters
+ -----------------------------------------
+ State 6.  Counts the frame in $01D9 and hands control to auth_sce_task.
+ The characters do not arrive together; one Sub Q frame carries one, so the
+ machine has to survive the gaps between them.
+
+@auth_sce_tick
+ Feed the machine one byte per Sub Q frame
+ -----------------------------------------
+ subq_read calls this once a frame.  Gated on $44 bits 1 and 2 - the pair
+ that says the check is running and has not finished - it spends the $022F
+ budget a frame at a time and dispatches to whichever state is current,
+ reaching it through auth_sce_dispatch and the $78 * 3 index.
+
+@auth_sce_init
+ Set the check up from scratch
+ -----------------------------
+ Issues $40 on the servo's serial bus, waits, reads SENS, then clears the
+ whole working set: $78, $01D0-$01D3, $01D8, $01D9.  Finishes by writing
+ coefficient $3C with 20 80 and calling coef_94_write, so the servo is put
+ into the state the check expects rather than whatever the last operation
+ left behind.
+
+@auth_sce_config
+ Configure the servo for a verified disc
+ ---------------------------------------
+ Runs once the four characters are in.  Clears $44 bits 0 and 1, writes
+ coefficient $3C with 00 80, then coef_91_write, coef_9C_write and
+ auth_sce_check, and answers the host through ext_reply_tail.
+
+@auth_sce_timeout
+ Abandon a check that has stalled
+ --------------------------------
+ From task_tick.  While $44 bit 0 is set it counts $022D down, and at zero
+ clears the bit and jumps into auth_sce_check.  Without this a disc that
+ stops part way through would leave the check armed for ever.
+
+@auth_sce_restart_tick
+ Re-arm the check when asked
+ ---------------------------
+ From task_tick: if $44 bit 3 is set, call auth_sce_init.  The bit is how the
+ rest of the firmware requests a fresh check without having to know anything
+ about the machine's state.
+
+@auth_sce_restart
+ Trampoline back to the restart path
+ -----------------------------------
+ A single jmp, so it can be a branch target from inside auth_sce_s where a
+ jmp of its own would not fit the instruction budget.
+
+@auth_sce_dispatch
+ Jump to the current state's handler
+ -----------------------------------
+ One jmp into the indexed dispatch.  Separate only because auth_sce_tick
+ reaches it from two places.
+
+@auth_sce_check_jump
+ Trampoline into auth_sce_check
+ ------------------------------
+ A single jmp, for the same reason as auth_sce_restart.
+
+@servo_send32
+ Send a 32-bit servo command
+ ---------------------------
+ Four bytes where servo_send24 sends three: the command in $8B and three
+ payload bytes from $8A, $89, $88, shifted out most-significant first and
+ then latched.  The 938+ servo part takes the wider coefficient write, which
+ is what all the coef_*_write routines use it for.
+
+ Note the ordering: A is parked in $8B first, so the caller passes the
+ command in A exactly as it would to servo_send24, and only the payload
+ width changes.
+
+@coef_91_write
+ Write servo coefficient $91
+ ---------------------------
+ Command $34 is the coefficient RAM write: the first payload byte is the
+ coefficient's address and the rest is its value.  This one sets $91 to
+ zero.  auth_sce_config issues it as part of settling the servo once a disc
+ has been recognised.
+
+@coef_92_write
+ Write servo coefficient $92
+ ---------------------------
+ Sets the address byte to $92 and falls into the shared tail that coef_91
+ uses, so the two differ only in which coefficient they name.
+
+@coef_94_write
+ Write servo coefficient $94
+ ---------------------------
+ $94 to $4A, sent as a 32-bit command $34.  auth_sce_init issues it while
+ putting the servo into a known state.
+
+@coef_98_write
+ Write servo coefficient $98, scaled from A
+ ------------------------------------------
+ The only one of the family that takes an argument: A is shifted left four
+ times, so the caller passes a value in the low nibble and it lands in the
+ high nibble of the coefficient.  That is the shape of a gain field, and it
+ saves every caller from doing the shift.
+
+@coef_9C_write
+ Write servo coefficient $9C, with one bit from state
+ ---------------------------------------------------
+ $9C normally, $9D when $44 bit 7 is set - `ora #$01` on the address byte,
+ not the value.  So the flag picks which of two adjacent coefficients is
+ written, and the value, $10, is the same either way.
+
+@clv_mode_pick
+ Choose a CLV mode from the drive's state
+ ----------------------------------------
+ $E6 or $EE depending on $41 bits 3 and 4, sent as a mode command.  Both are
+ in the $Ex CLV family; which one is right depends on whether the disc is
+ spinning to a servo lock or still being brought up, and those two bits are
+ what the rest of the firmware records that in.
+
+@clv_stop
+ Stop the spindle now
+ --------------------
+ $E0 with a zero argument - the CLV family's stop - sent unconditionally.
+ Separate from spindle_stop, which wraps the same command in a countdown; a
+ caller that wants the spindle stopped this instant comes here.
+
+@clv_flags_set
+ Mark the CLV state as changed
+ -----------------------------
+ Two bit operations on $44 and nothing else: clear bit 2, set bit 4.  servo_on
+ and spindle_mode both run it, so it reads as the note the rest of the
+ firmware leaves itself that the spindle mode has moved.
+
+@spindle_spindown_tick
+ Bring the spindle down in two stages
+ ------------------------------------
+ From task_tick, while $4B bit 6 is set.  It counts $0228 down and acts twice
+ on the way: at $9F it sends $E8, and at zero it clears the flag and sends
+ $E0, the stop.
+
+ Letting the disc coast through one CLV mode before stopping it is gentler
+ than braking from speed, and the two thresholds out of one counter is how
+ that is sequenced without a second timer.
+
+@servo_send
+ Send an 8-bit servo command
+ ---------------------------
+ Shift the byte in A out, then pulse XLAT low and back: `bclr2 $03`, three
+ nops, `bset2 $03`.  The nops are the latch pulse width - there is no timer
+ involved, the instruction timing *is* the specification - and the count
+ differs slightly between revisions as the clock changed.
+
+@wait_255
+ Spin for 255 ticks
+ ------------------
+ `ldx #$FF` then into wait_ticks.  In sc430930 this routine exists but
+ nothing calls it (dead_wait255 in src/sc430930/deadcode.txt); here it is
+ live, which is a good illustration of why a block being dead in one image
+ says nothing about the next.
+
+@wait_long
+ Spin for A times four lots of 255 ticks
+ ---------------------------------------
+ Four wait_255 calls in a loop counted by A, so the caller gets a coarse
+ delay in units of about a thousand ticks without needing a 16-bit counter.
+
+@focus_ctrl_0C
+ Send focus-control command $0C
+ ------------------------------
+ `lda #$0C` into servo_send, nothing else.  It has six to eight callers
+ across the start-up path, which is why it is a routine rather than two
+ inline instructions in each of them.
+
+@servo_reg34_call
+ Trampoline into send_reg34
+ --------------------------
+ A single jsr.  It exists because two callers reach it by a branch that
+ cannot span the distance to send_reg34 itself.
+
+@trvsc_clear
+ Clear the traverse monitor count
+ --------------------------------
+ Sends a 24-bit command whose payload is $F000.  D15 is set, so this is not
+ a coefficient write despite the $34-family look of its neighbours - it is a
+ SELECT command, and bits D15-D10 of 111100 name TRVSC.  The effect is to
+ zero the traverse counter.
+
+@servo_misc_init
+ Set the servo's miscellaneous bits
+ ---------------------------------
+ $3F with a fixed argument, run during start-up.  The $3 family is SELECT, so
+ this is picking filter and gain options rather than writing a value.
+
+@autogain_arg_preset
+ Load the fixed auto-gain argument
+ --------------------------------
+ Puts $14 and $0E into $88/$89 and returns, leaving the caller to send them.
+ Eight routines in the auto-gain path want the same pair, so it is kept in
+ one place; that it only loads, and does not send, is what lets each caller
+ choose its own command byte.
+
+@cmd_aux
+ Host command $1F - the extra command, SCPH-5903 only
+ ----------------------------------------------------
+ sc430924 is the only image of the fifteen that answers a thirty-first
+ command: host_command_exec bounds-checks with `cmp #$20` where every other
+ image uses `cmp #$1F` or, in gen 1, `cmp #$1C`.
+
+ $01E1 picks between two subcommands.  Subcommand 1 passes five bytes from
+ $01E2 onward through aux_xfer and returns six, built from $BC AND $F2, to
+ the host through decoder register $17.  Subcommand 2 drives PORTF bit 3
+ from $01E2 - zero clears it, anything else sets it - which is the shape of
+ a reset or enable line.  Anything else answers error $04.
+
+ MAME lists sc430924 as the SCPH-5903, the model with Video CD playback, so
+ the peer on the other end of that link is presumably the extra decoder
+ board.  That part is an inference from the model number; what the bytes
+ establish is the link itself and that only this firmware has it.
+
+@aux_xfer
+ Exchange a byte with the auxiliary device on PORTF
+ -------------------------------------------------
+ Full duplex, eight bits, bit-banged.  PORTF bit 1 is data out, bit 2 the
+ clock, bit 0 data in; `rora` shifts the outgoing bit into carry and the
+ incoming one back into A, so one rotate per bit does both directions and no
+ second register is needed.
+
+ PORTF is the monitor's debug UART in every other image.  Here it carries a
+ second bus as well, which is why sc430924 has 21 instructions referencing
+ $05 against sc430930's 12.
+
+@aux_port_init
+ Set PORTF up for the auxiliary link
+ -----------------------------------
+ From reset, and only in this image: $F7 to PORTF, then $0E to its direction
+ register through the $3E bank, making bits 1, 2 and 3 outputs and leaving
+ bit 0 an input - exactly the three-out, one-in arrangement aux_xfer and
+ cmd_aux drive.
+
+@fault_halt
+ Shut the drive down and stop
+ ----------------------------
+ This routine does not return.  SENS clear takes the early `rts`; otherwise
+ it walks a shutdown - sled commands $22 and $25, then CLV $EE, tracking off
+ with $20, brake with $EA, stop with $E0, focus off with $00 - and ends on
+ `bra` to itself, hanging the controller deliberately.
+
+ Both SENS waits inside it are unbounded (`brclr5 $01,*` and `brset5 $01,*`),
+ so a SENS line that never moves stops the machine there instead.  Either
+ way the drive ends up quiet and the controller stops, which is what you
+ want from a last resort.
+
+ It sits at the very end of the main ROM, just before the tail padding, and
+ only sc430943 and sc430944 have it.
+
+@autogain_begin
+ Start the auto-gain phase of spin-up
+ ------------------------------------
+ Sets the servo sequence selector $61 to $41, sends $11, steps the sequence
+ counter, loads the fixed auto-gain argument and sends $38, then runs
+ autogain_setup_a.  The call to fault_halt after that is the abnormal exit -
+ on the normal path fault_halt returns immediately - and what follows sets
+ the step to $0A and the timer to $5D.
+
+@spinup_sens_wait
+ Issue a servo command and wait on SENS, with two budgets
+ --------------------------------------------------------
+ The family of routines shaped like this one - spinup_sens_wait,
+ autogain_sens_wait_a and _b, retry_sens_wait - all do the same thing with
+ different limits: clear $40 bit 4, load a pair of 16-bit counters into
+ $88-$8B, send a command built from $01E9 or $01EA plus $30, then poll SENS.
+
+ The two counters are spent differently.  $88/$89 runs down on every pass,
+ so it bounds the total wait; $8A/$8B only runs down while SENS is asserted,
+ so it bounds how long the condition may persist.  Whichever empties first
+ ends the wait, and they leave by different exits - the SENS budget expiring
+ sets $40 bit 4, the total budget expiring does not - so the caller can tell
+ a stuck line from a slow one.
+
+ This one is disc_spinup's, with limits $0800 and $0080.
+
+@autogain_sens_wait_a
+ The auto-gain SENS wait, first set of limits
+ --------------------------------------------
+ Same shape as spinup_sens_wait; limits $0800 and $0200.
+
+@autogain_sens_wait_b
+ The auto-gain SENS wait, second set of limits
+ ---------------------------------------------
+ Same shape as spinup_sens_wait; limits $4000 and $2000, so it allows far
+ longer than the others.
+
+@retry_sens_wait
+ The retry path's SENS wait
+ --------------------------
+ Same shape as spinup_sens_wait; limits $2000 and $2000, the only member of
+ the family with both equal.  sens_wait_arg_save preserves the counters
+ before this runs.
+
+@sens_wait_arg_save
+ Keep a copy of the wait counters
+ --------------------------------
+ Copies $88-$8B to $021A-$021D before a SENS wait consumes them.  The wait
+ decrements them in place, so without this the caller could not tell
+ afterwards how much of its budget had gone.
+
+@autoseq_wait_fast
+ Wait on PORTB bit 6 with a single-byte timeout
+ ----------------------------------------------
+ The lighter cousin of the sens_wait family: one eight-bit counter in $8F
+ rather than two sixteen-bit ones, and it watches PORTB bit 6 instead of
+ SENS.  Sends $7E first and clears $4A bit 0.
+
+@sled_stage_tick
+ Step the sled in four stages off one timer
+ ------------------------------------------
+ From task_tick, gated on $44 bits 1 and 4.  It compares the timer $75
+ against $17, $2E, $45 and $5C - the same step added four times, kept in $88
+ so the comparison and the increment share it - and each band jumps
+ somewhere different.
+
+ Each destination polls PORTB bit 0 and then calls sled_pos_from_level or
+ sled_pos_level_minus, finishing by setting or clearing PORTC bit 4.  So one
+ counter drives a four-phase move without a state variable.
+
+@sled_pos_from_level
+ Set the sled position from the measured level
+ ---------------------------------------------
+ Clears $48 bit 5, and if $AE is non-zero sets it again and passes $AF
+ through $01CF into sled_pos_scale.  The flag records whether there was a
+ reading to use at all, which is not the same question as what the reading
+ was.
+
+@sled_pos_level_minus
+ Set the sled position from the level, less $14
+ ----------------------------------------------
+ As sled_pos_from_level but subtracting $14 from $AF first and giving up if
+ that borrows - so a level below the offset produces no move rather than
+ wrapping to a large one.  The auth_sce_check path runs inside this routine.
+
+@mix_frame_nibbles
+ Multiply the frame counter's two nibbles together
+ -------------------------------------------------
+ Splits $60 into nibbles, multiplies them with MUL, and adds $60 back.  A
+ nonlinear function of the frame counter, cheap on a part with a hardware
+ multiply.  auth_sce_check requires the top nibble of the result to be zero
+ before it will go on.
+
+@sum_scratch
+ Add up sixteen bytes of scratch RAM
+ -----------------------------------
+ `adc $60,X` down from $0F, so it sums $60-$6F with the carry included at
+ each step.  The other quantity auth_sce_check tests the top nibble of.
+
+@signed_combine
+ Combine two sign-and-magnitude bytes
+ ------------------------------------
+ $0235 and $0236 each carry their sign in bit 7 and their size in the low
+ seven bits, so adding them means four cases rather than one `add`.  The
+ routine tests both signs, then either adds the magnitudes or subtracts the
+ smaller from the larger and takes the sign of the winner.
+
+ This is not two's complement: the hardware this feeds wants the sign
+ separate, and converting twice would cost more than handling the cases.
+
+@sled_kick_reset
+ Put the sled kick back to its resting values
+ --------------------------------------------
+ Sends $3F and $30, then zeroes $01E9 and $01EA - the two bytes the
+ sens_wait family builds its command from - and clears $4A bit 0.  Run at
+ the end of step 6, so the next operation starts from a known kick level
+ rather than inheriting one.
+
+@discid_clear
+ Clear the GetID response bytes
+ ------------------------------
+ Zeroes $01D0-$01D3 and $01D5 and resets three bits of $44.  Those four
+ bytes are the region characters GetID reports, so this is what makes the
+ drive answer "no disc identified" until a check has run.  Called at the end
+ of step 9.
+
+@disc_mode_apply
+ Configure for the disc's type and start clean
+ ---------------------------------------------
+ Picks audio or data from $6A bit 0 - set_mode_cdda or set_mode_cdrom, with
+ $B7 bit 4 tracking which - then clears the servo state bits, empties the
+ TOC with toc_table_clear, answers the host, and sets the sequence selector
+ $61 to $82.
+
+@sled_home_if_flagged
+ Send the sled home if reset asked for it
+ ----------------------------------------
+ Two instructions: if $40 bit 0 is set, fall into sled_home, otherwise
+ return.  reset uses it so the cold-start path and the normal one can share
+ sled_home without reset having to know when a home is wanted.
+
+@timer_task_9E
+ Count $9E down, unless the drive is busy
+ ----------------------------------------
+ From task_tick.  Three bits of $43 - 5, 6 and 7 - each hold the countdown
+ off, so any of the operations they stand for suspends it; otherwise $9E
+ decrements and reaching zero sets $46 bit 4 and reloads $1E.
+
+@audio_ramp
+ Ramp the audio attenuator
+ -------------------------
+ Sends $A1 with $47, with a $FF timeout in $8F, and picks its path from $6D
+ bits 2 and 3.  The $A family is audio control, so this is the attenuator
+ being moved rather than switched - a step at a time, to avoid a click.
+
+@auth_done_servo_reset
+ Put the servo back after the licensed-disc check
+ ------------------------------------------------
+ Runs from auth_done.  Clears PORTD bit 7, sends $02, waits through wait_long,
+ then $47 and $40 - undoing the settings the check needed and leaving the
+ servo as normal playback expects it.
+
+@resp_tail
+ Finish a response and interrupt the host
+ ----------------------------------------
+ Three instructions - resp_tail_a, resp_tail_b, then host_int3 - and fifteen
+ callers, which is why it is a routine.  Every command that returns data ends
+ here, so the acknowledge interrupt is raised in exactly one place.
+
+@test_sub1
+ Host test command: return the stored parameters
+ -----------------------------------------------
+ One of the handlers test_family_5x dispatches.  Reads $01E3/$01E4 into
+ $88/$89 by way of two subcommand checks on $88, and reports them.
+
+@test_sub3
+ Host test command: report the RF amplifier's part number
+ --------------------------------------------------------
+ Slots 5, 6 and 7 of tbl_test_sub2 each return one chip's part number as
+ ASCII, so the test command set reports what silicon is in the drive.  The
+ answers follow the hardware: the gen-1.5 images return CXD1782BR, CXD2510Q
+ and CXD1199BQ, while sc430930 returns CXD2545Q twice and then CXD1815Q.
+
+ The duplication in the newer images is not a mistake - the CXD2545Q
+ replaced both of the first two parts, so both slots name it.
+
+ This is slot 5: CXD1782BR in gen 1.5.
+
+@test_sub4
+ Host test command: report the signal processor's part number
+ ------------------------------------------------------------
+ Slot 6 of tbl_test_sub2.  CXD2510Q in gen 1.5, CXD2545Q in gen 2.  See
+ test_sub3 for the family.
+
+@portc_dir_2C
+ Set PORTC's directions to $2C
+ -----------------------------
+ Bits 2, 3 and 5 outputs, the rest inputs, written through the $3E bank with
+ interrupts held off - an interrupt arriving with the bank switched would see
+ the direction registers in place of the ports.
+
+@portc_dir_3C
+ Set PORTC's directions to $3C, and drive bit 4
+ ----------------------------------------------
+ As portc_dir_2C with bit 4 an output too, and it sets that bit on the way
+ out.  The pair is how the firmware turns one PORTC pin round and back.
+
+@bcd_sbc_adjust
+ The BCD borrow correction, and the queue routine inside it
+ ----------------------------------------------------------
+ Two things share this address range.  The first three instructions are
+ bcd_sbc's tail: half-carry clear means a nibble borrowed, so `sub #$06`
+ puts the result back into BCD; half-carry set skips it.  `bhcc` is the only
+ place the firmware reads the half-carry flag.
+
+ porta_bus_queue begins immediately after, at the `brset7 $93` - it is a
+ branch target rather than a call target, which is why the two are one span
+ here.
+
+@porta_bus_queue
+ Fill the payload porta_bus_task will send
+ -----------------------------------------
+ Returns at once if a request is already outstanding ($93 bit 7), otherwise
+ lays eight bytes into $94-$9B - the command in A, then $BC, $BB, the drive
+ state $6D, the current position from $57-$59, and $01E0 - and sets bit 7 to
+ hand them over.
+
+ Note that the MSF bytes go in swapped: $57 to $99, $58 to $98, $59 to $9B.
+ The peer wants them in that order, and doing it here costs nothing because
+ the bytes are being copied anyway.

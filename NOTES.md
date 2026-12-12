@@ -155,8 +155,11 @@ Two things worth following up:
   unit that accepts any region.
 * From `sc430938` (SCPH-7500) onward the plaintext `SCEx` code and the
   `Copyright (C) ...` string are **gone**, while `Licensed by`/`Sony`/
-  `Computer`/`Entertainment` and the `;for <area> area` table remain. The
-  licensed-disc comparison was reworked in that generation. Not yet traced.
+  `Computer`/`Entertainment` and the `;for <area> area` table remain.
+  **Traced** - see `docs/region.md`: the magic is no longer stored at all.
+  A four-state machine matches it one character at a time, so each character
+  survives only as the immediate operand of a `cmp`, and the four bytes it
+  accumulates are the last four of the `GetID` response.
 
 ## 4. Caveats
 
@@ -623,3 +626,78 @@ wrong.
 `sled_limit_check` and `sled_limit_fwd` return "room left" with **opposite**
 carry senses. Reading either in isolation is a good way to get the sled's
 direction backwards.
+
+## The dead-code census
+
+Every image carries code that nothing executes. The census is per image, and
+it is not the same set twice:
+
+```
+  424660   15 blocks   330 bytes      sc430934   17 blocks   513 bytes
+  424666   15          330            sc430938   19          581
+  424684   17          521            sc430939   18          517
+  sc430916 19          598            sc430940   18          517
+  sc430920 18          553            sc430943   17          513
+  sc430924 20          617            sc430944   17          513
+  sc430925 18          544          ------------------------------------
+  sc430929 16          448            total     266 blocks  7633 bytes
+  sc430930 22          538
+```
+
+Each block was put to `tools/audit.py`, which reports every way a span could
+be touched — a control transfer in, an extended data operand, an indexed
+operand whose base sits close enough below the span for an 8-bit index to
+reach it — and only blocks it finds unreachable are listed.
+`tools/checkdead.py` re-tests all 266 on every build, so a block that becomes
+reachable fails the build instead of leaving a false claim in the tree.
+
+Deadness is per image, not a property of a routine. `wait_255` is dead in
+`sc430930` and live in six others. `dead_servo_wait` has real callers in
+`424684`, `916`, `920` and `924`, is dead by `925`, and is deleted outright by
+`938`. The two PORTA direction helpers go from four callers in `424666`
+through `sc430924`, to one in `sc430925`, to none from `sc430929` on — the
+code stays in the ROM for two more revisions after the last call to it
+disappears.
+
+### Three blocks the first pass missed, and why
+
+The earlier census of `sc430930` found 19 blocks. Re-deriving it from the
+reachability gaps found three more, all confirmed unreachable:
+
+- **`$1D09-$1D0E`** is a two-entry jump table naming `dead_track_next` and
+  `dead_track_check`. It is the only thing in the ROM that refers to either,
+  and nothing refers to the table, so all three are unreachable together.
+  This is why searching for routines with no callers does not find dead code:
+  those two *have* a caller, and the caller is dead. The walk has to be taken
+  to a fixed point.
+
+- **`$4CD6-$4CEF`** sits immediately after `str_region`'s `"...of America"`,
+  which is what hid it — it reads as more string data until you notice that
+  `auth_compare`'s index stops at `$04` and so never reaches past `"SCEA"`.
+  It sends servo command `$39`/`$83` and stores a two-byte readback to
+  `$0230`/`$0231`, where live code uses `$0102-$0104`.
+
+- **`$19DB-$19DF`**, five bytes: `lda $0220` and a branch into the dead seek
+  path.
+
+### Two mistakes the automation made first
+
+Worth recording, because both produced confident wrong answers.
+
+**A gap is not a run of bytes missing from the instruction map.** The map is
+keyed by instruction start, so the operand bytes of every reachable
+instruction are absent from it. Testing membership byte by byte therefore
+puts the start of a gap two bytes before the block really begins, which is
+enough to disassemble it off its instruction boundaries — it produced a
+branch to an address that was not an instruction, and broke the build for
+`424666`. Gaps have to be found by stepping over each instruction's whole
+length.
+
+**Bytes that decode as instructions are not therefore code.** A first
+classifier accepted any gap that disassembled end to end and finished on a
+return. On `sc430930` it offered `tbl_error_code` — the eight bytes
+`01 02 04 08 10 20 40 80`, which happen to decode as two `brclr`s, a `nega`
+and an `rti` — and `str_region`, 82 bytes of ASCII ending in a `bra`. Both
+are named data labels, and candidates starting at a `tbl_` or `str_` label
+are now dropped. The same classifier also missed three real blocks, so it is
+used only to *propose* candidates; `audit.py` decides.

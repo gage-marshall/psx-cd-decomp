@@ -5,6 +5,8 @@
 # transfer in, no data operand, no indexed base within reach.
 111A-1141  dead_clear_ram
 1967-19A3  dead_seek_estimate
+19DB-19DF  dead_pos_load
+1D09-1D0E  dead_track_table
 23AC-23C9  dead_mode_setup
 27ED-281E  dead_servo_start
 281F-285C  dead_servo_wait
@@ -21,4 +23,5 @@
 435A-4363  dead_end_pos
 4364-4374  dead_end_track
 4375-4380  dead_sens_delay
+4CD6-4CEF  dead_servo_readback
 4D5C-4D6E  dead_dec_write

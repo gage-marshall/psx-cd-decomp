@@ -1,0 +1,54 @@
+
+# --- names for this image only (applied after the ported symbols) ---
+# Slots 5-7 of tbl_test_sub2 return the drive chips' part
+# numbers, one slot each, so the slot fixes which test_subN
+# a routine is.  The ported names had two of them swapped.
+1139  sled_home_if_flagged
+3600  test_sub3
+3616  test_sub4
+3BD5  resp_tail
+41DF  servo_reg34_call
+421D  focus_ctrl_0C
+
+# --- the PORTA serial bus (see porta_bus_task) ---
+# $93 holds both halves of the task's state: bit 7 is "request outstanding",
+# the low three bits are the step.  $94-$9B are the eight payload bytes
+# porta_bus_queue fills, and $9C the address they are going to.
+0093  porta_bus_state
+0094  porta_bus_buf0
+0095  porta_bus_buf1
+0096  porta_bus_buf2
+0097  porta_bus_buf3
+0098  porta_bus_buf4
+0099  porta_bus_buf5
+009A  porta_bus_buf6
+009B  porta_bus_buf7
+009C  porta_bus_addr
+
+# --- the SENS-wait family (see spinup_sens_wait) ---
+# $01E9 and $01EA are added to $30 to build the command each wait issues.
+# $021A-$021E keep a copy of the counters, which the wait itself consumes.
+01E9  sens_cmd_base1
+01EA  sens_cmd_base2
+021A  sens_wait_save0
+021B  sens_wait_save1
+021C  sens_wait_save2
+021D  sens_wait_save3
+021E  sens_wait_save4
+
+# --- data labels named from their contents and targets ---
+3642  str_for_area
+3655  str_chip_2510
+3786  tbl_test_ack
+
+# --- counters the start-up path shares ---
+# $01EB and $01EC are a pair of attempt counters: seq_step6_done seeds both,
+# and autogain_step, autogain_step2 and disc_spinup spend them.  Every
+# routine that touches one touches the other the same way, so which of the
+# two belongs to which phase is not something the code settles.
+# $78 is a countdown set by timer_task_9E and cmd_reads and spent by
+# spindle_kick_stop.
+01EB  start_tries1
+01EC  start_tries2
+020F  audio_move_save
+0078  kick_delay

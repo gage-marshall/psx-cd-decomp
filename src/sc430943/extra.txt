@@ -1,0 +1,24 @@
+
+# --- names for this image only (applied after the ported symbols) ---
+# One-instruction trampolines, too short to identify by fingerprint.
+4A0F  auth_sce_check_jump
+4C2C  auth_sce_restart
+
+# --- the 938+ licensed-disc check (see auth_sce_task) ---
+# $78 is the state, multiplied by three to index tbl_auth_state.  $022E
+# counts attempts and gives up at $0F; $022F is the per-transfer budget
+# auth_sce_tick spends a frame at a time; $022D is auth_sce_timeout's
+# countdown.  $01D9 counts frames between characters.
+0078  auth_sce_state
+01D9  auth_sce_frame
+022D  auth_sce_deadline
+022E  auth_sce_attempts
+022F  auth_sce_budget
+00AE  sled_level_flag
+00AF  sled_level
+
+# --- the state table the 938+ check indexes (see auth_sce_task) ---
+# tabmap will not place this one: every slot holds a differently named
+# routine from the reference's, which is exactly what its safety check
+# treats as a bad pairing.  docs/region.md has the slot-by-slot comparison.
+4BF8  tbl_auth_state

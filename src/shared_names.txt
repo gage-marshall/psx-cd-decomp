@@ -1,0 +1,233 @@
+# Tree-wide names, keyed by strict fingerprint.
+#
+# These are routines a target image has and the reference (sc430930) does
+# not match on structure - almost always because the routine was rewritten
+# between revisions rather than because it is new code.  tools/suggest.py
+# proposes a name by what the routine touches (RAM, I/O, callees,
+# immediates), which survives a rewrite when the instruction stream does
+# not; every line here was read before it was accepted.
+#
+# One line serves every image carrying that code, so a name written once
+# lands in all of them.  A name appearing several times with different
+# fingerprints is the same routine rewritten: each generation gets its own
+# entry.
+02025bca1bf6   spindle_start          # $1F99  19 instrs, 0.93 vs spindle_start (18) in 424684
+03208a947ad2   subq_read              # $139A 154 instrs, 0.95 vs subq_read (158) in sc430916
+045baa4689e8   dec_init               # $2A5C  66 instrs, 1.00 vs dec_init (66) in sc430938
+05ec5a92bb35   spindle_mode           # $30D1 122 instrs, 0.82 vs spindle_mode (76) in 424660
+08a4d044d067   host_command_exec      # $2D4D  66 instrs, 0.83 vs host_command_exec (65) in sc430916
+099d68334602   reset                  # $1000  63 instrs, 0.74 vs reset (66) in 424660
+0cdc14519b06   seek_execute           # $1A9D 204 instrs, 0.99 vs seek_execute (196) in sc430934
+0d4b30e3f767   resp_push_status_x     # $3E5A  38 instrs, 0.95 vs resp_push_status_x (37) in 424660
+0dad2f724328   subq_read              # $136C 141 instrs, 0.79 vs subq_read (158) in 424660
+10a4b1c9d826   timer_task_75          # $26DE  59 instrs, 0.78 vs timer_task_75 (32) in 424684
+110f37e26e5e   lid_task               # $1D17  43 instrs, 0.74 vs lid_task (53) in 424666
+111885d7b5f8   level_calc             # $3E7D  62 instrs, 0.99 vs level_calc (62) in sc430938
+1244b2cb9b7b   reset                  # $1000  70 instrs, 0.86 vs reset (66) in sc430934
+14aaf80b1d2c   error_recovery         # $3CAF 126 instrs, 0.73 vs error_recovery (125) in 424684
+177bef247557   set_speed_double       # $225B  34 instrs, 0.75 vs set_speed_double (33) in sc430934
+1d5389b30b0b   spindle_start          # $1F64  20 instrs, 0.76 vs spindle_start (18) in sc430938
+1e8a31c21553   cmd_getparam           # $3227  39 instrs, 0.98 vs cmd_getparam (39) in sc430938
+1ec76f9a1971   cmd_stop               # $3143  19 instrs, 0.72 vs cmd_stop (19) in sc430938
+257a18c89416   cmd_reads              # $3048  35 instrs, 0.75 vs cmd_reads (33) in 424684
+272a6d674176   reset                  # $1000  64 instrs, 0.85 vs reset (66) in sc430924
+2b94a9b16484   set_mode_on_gfs        # $21E8  13 instrs, 0.86 vs set_mode_on_gfs (16) in 424660
+2f8a784c368c   avrg_read              # $21F9  35 instrs, 0.83 vs avrg_read (39) in sc430938
+335b68297ddd   focus_ok_check         # $2405  45 instrs, 0.73 vs focus_ok_check (54) in 424684
+38c78f71d1ec   audio_gfs_check        # $1166  19 instrs, 0.89 vs audio_gfs_check (17) in 424684
+4d86fd4a7333   sector_read_header     # $290C  92 instrs, 0.94 vs sector_read_header (93) in 424660
+4dc0ae7f0e76   cmd_complete           # $3BC6   8 instrs, 0.86 vs cmd_complete (11) in 424684
+4e2d84f70c94   spindle_start          # $1EAE  19 instrs, 0.92 vs spindle_start (18) in 424660
+52f52e99e2cf   spindle_mode           # $33AA 151 instrs, 0.76 vs spindle_mode (76) in 424684
+540086efeaf1   host_command_exec      # $2DE1  66 instrs, 0.98 vs host_command_exec (65) in sc430938
+5504d8186187   cmd_reads              # $3043  34 instrs, 0.73 vs cmd_reads (33) in sc430916
+56d612c19ef9   send_error             # $34BC  17 instrs, 0.73 vs send_error (15) in 424660
+5802bd0c9ccd   track_seek_setup       # $3AEF  28 instrs, 0.80 vs track_seek_setup (28) in 424660
+5905ece06802   cdda_setup             # $21BB  18 instrs, 0.96 vs cdda_setup (19) in sc430925
+59456eb94eb3   reset                  # $1000  69 instrs, 0.79 vs reset (66) in sc430938
+59e5789765be   seek_execute           # $1A9F 204 instrs, 0.94 vs seek_execute (196) in sc430938
+5d6a2ad4f360   peak_level_read        # $46AB  52 instrs, 0.82 vs peak_level_read (50) in sc430934
+64449bab19f6   test_family_7x         # $374A 143 instrs, 1.00 vs test_family_7x (141) in sc430938
+656cdc274f4c   cmd_getlocp            # $3282  22 instrs, 0.98 vs cmd_getlocp (22) in sc430938
+665ef0a6f7fb   subq_read              # $1445 157 instrs, 1.00 vs subq_read (158) in sc430925
+674a719ac16e   spindle_start          # $1F5A  21 instrs, 0.73 vs spindle_start (18) in sc430934
+6b1fe1e99716   peak_level_read        # $46CE  50 instrs, 0.83 vs peak_level_read (50) in sc430938
+73dafc7bcad7   toc_read               # $173D 244 instrs, 0.74 vs toc_read (244) in sc430938
+75160d53297c   seek_execute           # $1B00 184 instrs, 0.93 vs seek_execute (196) in 424684
+7c2782ed82c7   play_from_first_track  # $2913  26 instrs, 0.77 vs play_from_first_track (26) in sc430938
+80756243b6f0   seek_settle            # $2486  99 instrs, 0.83 vs seek_settle (124) in 424684
+81dad3e7b0e0   resp_push_status_err   # $3F37  32 instrs, 1.00 vs resp_push_status_err (33) in 424660
+87e098725df3   sector_read_header     # $2C21  93 instrs, 0.94 vs sector_read_header (93) in sc430938
+881284b8b30d   reset                  # $1000  61 instrs, 0.73 vs reset (66) in 424666
+8a372481e5e0   subq_read              # $139A 155 instrs, 0.95 vs subq_read (158) in 424684
+8e2bdc8ffb0a   subq_decode            # $160D 133 instrs, 0.79 vs subq_decode (133) in sc430938
+90c1aec03c82   subq_read              # $1444 164 instrs, 0.87 vs subq_read (158) in sc430939
+945a8876dcd1   track_seek_setup       # $41A1  28 instrs, 0.77 vs track_seek_setup (28) in sc430938
+95ca017ba6d3   test_status            # $35AE  16 instrs, 0.98 vs test_status (16) in sc430938
+9994dcb149aa   error_recovery         # $3BDF 123 instrs, 0.77 vs error_recovery (125) in sc430938
+99b842d4f3a4   set_speed_single       # $2175  51 instrs, 0.83 vs set_speed_single (52) in 424660
+a74cc951ff11   set_mode_cdda          # $3F83  31 instrs, 0.71 vs set_mode_cdda (29) in sc430934
+aa4d9507b9cb   host_int2              # $3985  11 instrs, 0.97 vs host_int2 (23) in 424660
+abf8994a675a   lid_task               # $1D79  54 instrs, 0.87 vs lid_task (53) in 424684
+b21be9e1a5d9   set_speed_double       # $224B  34 instrs, 0.74 vs set_speed_double (33) in sc430938
+b3ad1fd659a5   cmd_reads              # $2D84  32 instrs, 0.77 vs cmd_reads (33) in 424660
+b46e0fd9ccea   subq_leadout           # $12D7  63 instrs, 0.75 vs subq_leadout (66) in 424660
+b58297dab246   set_mode_on_gfs_x2     # $2206  14 instrs, 0.86 vs set_mode_on_gfs_x2 (17) in 424660
+ba4f7aed6824   error_recovery         # $355F 123 instrs, 0.71 vs error_recovery (125) in 424660
+bd4010a90a11   lead_in_check          # $123D  16 instrs, 0.75 vs lead_in_check (16) in sc430938
+bdfa0133e074   seek_retry             # $3E31  34 instrs, 0.78 vs seek_retry (34) in sc430938
+c5778a60666c   set_speed_double       # $212E  32 instrs, 1.00 vs set_speed_double (33) in 424660
+c81efc2c3c6d   host_command_exec      # $2ACA  66 instrs, 0.98 vs host_command_exec (65) in 424660
+cca1e50148f9   resp_push_status_x     # $45BB  39 instrs, 0.95 vs resp_push_status_x (37) in 424684
+d064c41f8d59   host_command_exec      # $2DE4  65 instrs, 0.99 vs host_command_exec (65) in sc430939
+d0b36693a7ed   set_speed_single       # $22A5  53 instrs, 0.73 vs set_speed_single (52) in sc430934
+d31671ae8d0e   lid_task               # $1D1D  43 instrs, 0.74 vs lid_task (53) in 424660
+d62f94a51f6c   set_mode_cdrom         # $3F3E  31 instrs, 0.71 vs set_mode_cdrom (29) in sc430934
+d87b25e12d45   seek_settle            # $24DB 130 instrs, 0.81 vs seek_settle (124) in sc430938
+d8bbcc87565f   audio_attenuate        # $2A34  20 instrs, 0.78 vs audio_attenuate (20) in sc430938
+da18cbf8c246   subq_read              # $1444 163 instrs, 0.87 vs subq_read (158) in sc430938
+e06e3d528808   reset                  # $1000  63 instrs, 0.85 vs reset (66) in 424684
+e162b7385fc0   seek_settle            # $24F0 130 instrs, 0.83 vs seek_settle (124) in sc430934
+e802c5354f2a   spindle_mode           # $3438  80 instrs, 0.89 vs spindle_mode (76) in sc430934
+e96f4958108c   dec_filter_set         # $2BD9  14 instrs, 0.98 vs dec_filter_set (14) in sc430938
+ea10b4ad1596   seq_step_watch         # $2397  47 instrs, 0.80 vs seq_step_watch (48) in 424684
+edd1980056a8   seek_settle            # $233D 101 instrs, 0.75 vs seek_settle (124) in 424660
+f3adb1c3f1df   host_command_exec      # $2D50  66 instrs, 0.81 vs host_command_exec (65) in sc430924
+f41edafbd237   cmd_getlocl            # $32B6  19 instrs, 0.98 vs cmd_getlocl (19) in sc430938
+f604359d54cd   test_family_5x         # $3654  66 instrs, 0.82 vs test_family_5x (55) in sc430938
+fdbaa404d529   peak_level_read        # $46B1  50 instrs, 0.80 vs peak_level_read (50) in sc430943
+fef788413bbd   seek_execute           # $1AC5 185 instrs, 0.89 vs seek_execute (196) in 424660
+fdd210ef6630   task_tick              # $1C58  35i, found in sc430925: 925
+4dbca294399b cmd_readtoc            # $390E  45i, found in sc430925: 916 924 925 934
+3ca917a42223   send_error_seek        # $3B88  12i, found in sc430925: 466 460 484 916 920 924 925
+a918d9ae979a   servo_on               # $1FC2  47i, found in sc430934: 934 938 939 940 943 944
+f65bbad39db6   disc_spinup            # $20B8  55i, found in sc430934: 934 938 939 940 943 944
+1e42b0deb174   retry_count            # $24CA  17i, found in sc430934: 934
+d73c94151bbe   servo_all_off          # $412C   7i, found in sc430934: 934
+bb147b9b1a21   spindle_brake          # $2373   6i, found in sc430934: 934 938 939 940 943 944
+db953ab12b5b   spindle_stop           # $27DD   9i, found in sc430934: 934 938 939 940 943 944
+d55b145529df   clv_stop               # $4123   4i, found in sc430934: 934 938 939 940 943 944
+9290342e0710   clv_config             # $4112   8i, found in sc430934: 934 938 939 940 943 944
+404da07d9c1a   task_tick              # $1C6F  37i, found in sc430938: 938 939 940 943 944
+14ad4d5f929e   autogain_run           # $2151  52i, found in sc430938: 938 939 940 943 944
+0e3dec9f0f62   set_speed_single       # $2294  53i, found in sc430938: 938 939 940 943 944
+dc94c33594c5   cmd_play               # $2FFD  56i, found in sc430938: 938 939 940 943 944
+20589155833b   cmd_init               # $3199  33i, found in sc430938: 938 939 940 943 944
+5fb6f298d62b   spindle_mode           # $3429  92i, found in sc430938: 938 939 940 943 944
+f40b94bef6a5   cmd_readtoc            # $38F5  45i, found in sc430938: 938
+a6b4a78b38b6   set_mode_cdrom         # $3F5B  31i, found in sc430938: 938 939 940 943 944
+5cd3283ad753   set_mode_cdda          # $3F9F  31i, found in sc430938: 938 939 940 943 944
+d64f4382c49f   servo_send             # $4284   7i, found in sc430943: 938 939 940 943 944
+344222c39fa5   wait_255               # $40C6   2i, found in sc430943: 484 916 920 924 943 944
+5509f0045384   servo_send32           # $4279   9i, found in sc430938: 938 939 940 943 944
+e6ad68abae08   fault_halt             # $4EC0  31i, found in sc430943: 943 944
+70c7e29d1422   task_tick              # $1CC9  31i, found in 424684: 484 916 924
+1fa7b5cefe20   speed_task             # $1E5D  42i, found in 424684: 484 916 920 924
+d505dc11e1e2   drive_reset_state      # $42C1  25i, found in 424684: 466 460 484 916 920 924
+feda698c8992   test_sub5              # $3611  10i, found in sc430916: 484 916 920 924 925 929 930 934 938 939 940 943 944
+a9b6dc79e233   aux_xfer               # $461C  17i, found in sc430924: 924
+8cf50ed3b4b9   cmd_aux                # $3A20  42i, found in sc430924: 924
+
+9e46264c6cf5   porta_bus_write        # $4C45  77i, found in sc430925: 466 460 484 916 920 924 925
+26d611d7832a   porta_bus_read         # $4BB9  94i, found in sc430925: 466 460 484 916 920 924 925
+5e1d8fae9970   porta_bus_dir_in       # $370F   7i, found in sc430925: 466 460 484 916 920 924 925
+41019eed6550   porta_bus_dir_off      # $371A   7i, found in sc430925: 466 460 484 916 920 924 925
+3eb4fb571257   porta_bus_task         # $2651  64i, found in sc430925: 466 460 484 916 920 924 925
+e46d02628381   porta_bus_cmd_00       # $4CBC   4i, found in sc430925: 466 460 484 916 920 924 925
+3a65dcd13faa   porta_bus_cmd_30       # $4CC5   4i, found in sc430925: 466 460 484 916 920 924 925
+ca7880b806fe   spindle_spindown_tick  # $27B8  17i, found in sc430934: 934 938 939 940 943 944
+52f1c6919d2f   clv_mode_pick          # $4252   7i, found in sc430934: 934 938 939 940 943 944
+7a45a10a1e05   portc_dir_2C           # $4A22   7i, found in sc430934: 934
+91daa61253e7   portc_dir_3C           # $4A2D   8i, found in sc430934: 934
+c904d1e413cf   leadout_check          # $2A29   6i, found in sc430938: 938 939 940 943 944
+537146ae0772   servo_misc_init        # $4A01   6i, found in sc430938: 938 939 940 943 944
+33fa86f7be29   auth_sce_reset         # $4C2D  12i, found in sc430938: 938 939 940 943 944
+ed8b5eef999a   auth_sce_idle          # $4C4C  12i, found in sc430938: 938 939 940 943 944
+80640352f80f   auth_sce_s             # $4C69  20i, found in sc430938: 938 939 940 943 944
+931d20a9f996   auth_sce_c             # $4C97  13i, found in sc430938: 938 939 940 943 944
+d89db335d66f   auth_sce_e             # $4CB5  13i, found in sc430938: 938 939 940 943 944
+f62f993d3d56   auth_sce_region        # $4CD3  13i, found in sc430938: 938
+85ecb04ef95f   auth_sce_advance       # $4CF1   7i, found in sc430938: 938 939 940 943 944
+926c33403758   auth_sce_task          # $4D03  27i, found in sc430938: 938 939 940 943 944
+4d06d07d3b36   auth_sce_init          # $4D41  27i, found in sc430938: 938 939 940 943 944
+a8011c35bf0a   auth_sce_config        # $4D82  12i, found in sc430938: 938 939 940 943 944
+45b07c71f5d7   clv_flags_set          # $4D3D   2i, found in sc430938: 938 939 940 943 944
+a946c4d8f7fa   coef_98_write          # $4A16  13i, found in sc430938: 938 939 940 943 944
+eeade59fe01d   coef_92_write          # $4D9E   3i, found in sc430938: 938 939 940 943 944
+727b1cfea8cc   coef_91_write          # $4DA4   7i, found in sc430938: 938 939 940 943 944
+13949cf4f83c   coef_94_write          # $4DB2   8i, found in sc430938: 938 939 940 943 944
+d2fa547a2355   coef_9C_write          # $4DC2  10i, found in sc430938: 938 939 940 943 944
+ea3249e12911   sled_stage_tick        # $4DD7  34i, found in sc430938: 938 939 940 943 944
+6fecd0b08031   sled_pos_from_level    # $4E26   7i, found in sc430938: 938 939 940 943 944
+f7199b91328e   sled_pos_level_minus   # $4E36  65i, found in sc430938: 938 939 940 943 944
+e9709596a41b   auth_sce_region        # $4CDC  13i, found in sc430939: 939 943
+a7f762eb5729   auth_sce_region        # $4CD9  13i, found in sc430940: 940 944
+6c3df431f44c   init_timers            # $10A4  14i, found in sc430938: 938 939 940 943 944
+a01d180574f5   init_ports             # $10E1  10i, found in sc430938: 938 939 940 943 944
+93c27a4dbe8b   disc_mode_apply        # $21D5  16i, found in sc430938: 938 939 940 943 944
+a690660c3113   auth_sce_timeout       # $28EC   9i, found in sc430938: 938 939 940 943 944
+3b73993d83a3   auth_sce_restart_tick  # $2900   3i, found in sc430938: 938 939 940 943 944
+c965b06a2d42   trvsc_clear            # $469C  11i, found in sc430938: 938 939 940 943 944
+fadb6231dc8b   signed_combine         # $4879  63i, found in sc430938: 938 939 940 943 944
+cf3f7c8d154d   autogain_arg_preset    # $4A0D   5i, found in sc430938: 938 939 940 943 944
+b201a6317c8b   auth_sce_tick          # $4BF2  16i, found in sc430938: 938 939 940 943 944
+a19f3986ce9d   mix_frame_nibbles      # $4EC6  11i, found in sc430938: 938 939 940 943 944
+8f679ea2e434   sum_scratch            # $4ED5   5i, found in sc430938: 938 939 940 943 944
+6c74cf8c5d13   autogain_begin         # $21FC  19i, found in sc430943: 943 944
+
+
+# --- from tools/callpos.py: named by position in an already-named caller ---
+33034a647fbe   init_port_dirs         # $10AC  15i, call position, from 424666
+61609e1f71f4   sled_home              # $1132  16i, call position, from 424666
+71528b6008fd   track_pos_update       # $11A7 125i, call position, from 424666
+fbb86c73bb3d   subq_decode            # $14FB 132i, call position, from 424666
+a509ecffba29   toc_read               # $162C 280i, call position, from 424666
+211e446d52dc   seek_time_lookup       # $1950   7i, call position, from 424666
+0c4c8da2ccb4   task_tick              # $1C8A  28i, call position, from 424666
+fa040869e11e   drive_start            # $1D74  13i, call position, from 424666
+ee0b66a23f03   play_from_first_track  # $25E6  30i, call position, from 424666
+d486ad07bded   playback_reset         # $266C  13i, call position, from 424666
+c034e9a27391   test_dispatch          # $322D  46i, call position, from 424666
+a283a6a54adb   test_family_5x         # $33B8  10i, call position, from 424666
+cc9d077d2941   bcd_adj_sbc            # $3A12  24i, call position, from 424666
+a2b582d9513b   spi_read_byte          # $3A54   6i, call position, from 424666
+80a726b3d7f1   autoseq_wait           # $3A77   6i, call position, from 424666
+3e01c0de082b   servo_cfg_a            # $3A84  11i, call position, from 424666
+a0f5bbd15c66   drive_start            # $1DEE  14i, call position, from 424684
+1df54090ea8c   audio_track_move       # $263D  74i, call position, from 424684
+cab8ccfaa4e7   spindle_kick_stop      # $2771  14i, call position, from 424684
+26934df360d4   toc_table_clear        # $419E  10i, call position, from 424684
+07925f6da74d   task_tick              # $1CC9  30i, call position, from sc430920
+5003c62b6ccb   track_bound_cmp        # $18CD  10i, call position, from 424666
+71063efde982   seq_watchdog           # $1D92  23i, call position, from 424666
+10017980d009   speed_task             # $1DC7  12i, call position, from 424666
+b8f831195eb1   timer_task_72          # $225C  10i, call position, from 424666
+1a5b0e75c2a5   autogain_four          # $228E  37i, call position, from 424666
+9420012b81ed   stuck_recovery_tick    # $2424  45i, call position, from 424666
+b40a73fe3fbf   audio_track_move       # $2507  33i, call position, from 424666
+0fbf2857b73b   timer_task_75          # $2552  56i, call position, from 424666
+c562b131651e   timer_task_75          # $26DB  43i, call position, from sc430920
+
+# --- cross-reference passes against 424684 (nearer than sc430930 for gen 1) ---
+26261bcbdad4   clv_config             # $3AA4   4i, call position, from 424660
+e025c507f78c   jump_calc              # $3D55   8i, call position, from 424660
+
+6229ef8318e6   focus_ok_check         # $22E2  42i, found in 424666: 466 460
+6a9de9796ae1   timer_task_5C          # $1CDA  16i, found in 424666: 466 460
+2bf37c33b2b9   subq_save              # $12C3   7i, found in 424666: 466 460
+9a19e499d330   audio_ramp             # $2710  22i, found in 424666: 466 460
+00f9ae3b3c18   autoseq_wait_fast      # $205A  35i, found in 424666: 466 460
+fe0a23741443   spinup_sens_wait       # $20E6  32i, found in 424666: 466 460 484 916 920 924
+e93acdd69e3e   autogain_sens_wait_a   # $20A8  30i, found in 424666: 466 460
+df89c5991959   autogain_sens_wait_b   # $21AA  30i, found in 424684: 484 916 920 924
+22f10f735414   retry_sens_wait        # $27EC  30i, found in 424684: 484 916 920 924
+8383028f7f37   sens_wait_arg_save     # $279F  32i, found in 424684: 484 916 920 924
+bee70f1d0cb6   auth_done_servo_reset  # $49D5  31i, found in 424684: 484 916 920 924
+bd5997084e77   wait_long              # $4A20   7i, found in 424684: 484 916 920 924
+4f6fb7a84bf3   timer_task_9E          # $1D49  11i, found in 424684: 484 916 920 924
+b592da6f72e0   discid_clear           # $40C1  10i, found in 424666: 466 460 484 916 920 924
+c5f49f9317fc   sled_kick_reset        # $41E5  10i, found in 424684: 484 916 920 924
+399001f92874   test_porta_read        # $3387  19i, found in 424666: 466 460 484 916 920 924
+4c4c34eb63b4   test_sub1              # $33D1  17i, found in 424666: 466 460 484 916 920 924
+39636378822f   aux_port_init          # $460F   7i, found in sc430924: 924
+744c85836b67   test_porta_write       # $32A8  99i, found in 424666: 466 460 484 916 920 924

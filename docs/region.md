@@ -84,3 +84,86 @@ plaintext `SCEx` and `Copyright (C)` strings disappear while the rest of the
 "Licensed by" table stays, so this path was reworked. And the firmware never
 stops the disc over a failed check: it sets a bit, and refusing to read is a
 decision the two read commands make on their own.
+
+## Where the `SCEx` string went in `sc430938`
+
+The plaintext `SCEI`/`SCEE`/`SCEA` disappears from the image at `sc430938`,
+and this is why: from that revision on the magic is **never stored**.  It is
+matched one character at a time by a four-state machine, so each character
+exists only as the immediate operand of a `cmp`.
+
+One routine per character, each the handler for one state:
+
+| routine | compares | stores to | character |
+|---|---|---|---|
+| `auth_sce_s` | `cmp #$53` | `$01D0` | `S` |
+| `auth_sce_c` | `cmp #$43` | `$01D1` | `C` |
+| `auth_sce_e` | `cmp #$45` | `$01D2` | `E` |
+| `auth_sce_region` | `cmp #$49`/`#$45`/`#$41` | `$01D3` | `I`/`E`/`A` |
+
+A character that matches is stored and the machine advances; one that does
+not sends it back to `auth_sce_reset`, which zeroes all four bytes and
+starts over.  `auth_sce_s` also counts attempts in `$022E` and gives up at
+`$0F`.
+
+The four bytes it accumulates are not a private flag - they are the last
+four bytes of the eight-byte `GetID` response.  `resp_build_id` is
+**byte-identical** in `sc430930` and `sc430938`: it copies `$01D0`-`$01D3`
+into `$01F4`-`$01F7` and pushes all eight to decoder register `$17`.  So the
+same response that older firmware built from a stored string, this firmware
+builds from characters it has recognised on the disc.
+
+Only the fourth routine's immediate differs between images, and it agrees
+with every model's region:
+
+| image | model | 4th character | plaintext in ROM |
+|---|---|---|---|
+| `sc430938` | SCPH-7000 (J) | `I` | none |
+| `sc430939` | SCPH-7502 (PAL) | `E` | none |
+| `sc430940` | SCPH-7501 (U/C) | `A` | none |
+| `sc430943` | SCPH-9002 (PAL) | `E` | none |
+| `sc430944` | SCPH-9001 (U/C) | `A` | none |
+
+Every image through `sc430934` is the other way round: the plaintext is
+present and there is no `cmp #$53` anywhere in the ROM.
+
+### The one image with neither
+
+`sc430920` has no `SCEx` magic in any form - no plaintext, and no
+`cmp #$53`.  MAME lists it as a DTL-H1202 devkit, and a unit that accepts
+any disc needs no such check, so the absence fits.
+
+Worth flagging rather than resolving: MAME calls that devkit **PAL**, but
+`unlock_of_area` in `sc430920` compares ten bytes against `"of America"` -
+the NTSC:U/C fragment, the same one `sc430930` uses.  The comparison is
+certain from the bytes; the PAL attribution comes from outside this ROM.
+The two are not necessarily in conflict, since the licensed-text fragment
+and the region magic are separate checks, but nothing here settles it.
+
+### It is the same state machine, rewritten
+
+`tbl_auth_state` is an eight-entry jump table in every image, and
+`auth_dispatch` indexes it with `auth_state`.  The 938+ machine did not get
+a new table - it reuses that one, with the states repurposed:
+
+| slot | `sc430930` | `sc430938` |
+|---|---|---|
+| 0 | `auth_reset` | `auth_sce_reset` |
+| 1 | `auth_wait_idle` | `auth_sce_idle` |
+| 2 | `auth_wait_start` | `auth_sce_s` |
+| 3 | `auth_shift_in` | `auth_sce_c` |
+| 4 | `auth_compare` | `auth_sce_e` |
+| 5 | `auth_gap` | `auth_sce_region` |
+| 6 | `auth_next_byte` | `auth_sce_advance` |
+| 7 | `auth_done` | `auth_sce_task` |
+
+Slots 0 and 1 keep their jobs.  The change is in the middle: where the older
+firmware spent one state shifting a byte in (`auth_shift_in`) and one
+comparing it against the stored string (`auth_compare`), the newer one
+spends four, a state per character.  That is the same trade the disappearing
+string implies - the comparison moved out of a loop over a table and into
+the control flow itself.
+
+The two naming schemes are deliberately parallel rather than shared, because
+the routines in slots 2-7 do different work; the table above is what ties
+them together.

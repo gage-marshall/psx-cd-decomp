@@ -96,6 +96,10 @@ def main():
     ap.add_argument('--images', nargs='*')
     ap.add_argument('--dead', help='deadcode.txt: also test these for life elsewhere')
     ap.add_argument('--unmatched', action='store_true', help='list what did not match')
+    ap.add_argument('--names', default='src/shared_names.txt',
+                    help='fingerprint -> name table for routines the reference '
+                         'does not have; one name serves every image that '
+                         'carries the same code')
     ap.add_argument('--port', metavar='IMAGE',
                     help='write a symbols.txt for this image to stdout')
     a = ap.parse_args()
@@ -132,14 +136,28 @@ def main():
         refsorted = sorted(ref)
         tgtsorted = sorted(other)
         rank = {e: i for i, e in enumerate(refsorted)}
-        out, amb, miss = [], 0, 0
+        shared = {}
+        if a.names and os.path.exists(a.names):
+            for line in open(a.names):
+                line = line.split('#')[0].strip()
+                if line:
+                    w = line.split()
+                    if len(w) >= 2:
+                        shared[w[0]] = w[1]
+        out, amb, miss, sh = [], 0, 0, 0
         used = collections.Counter()
         for e in tgtsorted:
             sfp, lfp, n = other[e]
             cand = bys.get(sfp) or byl.get(lfp) or []
             cand = [c for c in cand if c in named]
             if not cand:
-                miss += 1
+                # not in the reference at all - try the tree-wide table
+                nm = shared.get(sfp) or shared.get(lfp)
+                if nm:
+                    out.append((e, nm, ''))
+                    sh += 1
+                else:
+                    miss += 1
                 continue
             if len(cand) == 1:
                 out.append((e, named[cand[0]], ''))
@@ -159,6 +177,9 @@ def main():
               'and need' % (len(out), len(other), miss))
         print('# naming by hand; %d were ambiguous on structure and were resolved '
               'by address order.' % amb)
+        if sh:
+            print('# %d came from src/shared_names.txt - code this image has and '
+                  'the reference does not.' % sh)
         # RAM names carry over by address, not by structure: these images share
         # a variable layout even when the code around it has been relinked.
         # Where they do not, the names are wrong and the comments will show it,
@@ -197,13 +218,22 @@ def main():
                 tgt = routine_of[rnm] + (pc - refrts[i])
                 if tgt + 2 > 0x4FFF:
                     continue
+                # The offset only means anything if the two routines are
+                # the same shape.  Require the instruction we land on to be
+                # the same mnemonic and length as the one we mapped from -
+                # a rewritten routine fails this and contributes no vote,
+                # instead of voting for whatever its bytes happen to say.
+                refi = refcode.get(pc)
+                tgti = hc05.decode(mem, tgt)
+                if refi is None or tgti[1] != refi[1] or tgti[0] != refi[0]:
+                    continue
                 if kind == 'ext':
-                    if hc05.decode(mem, tgt)[0] != 3:
-                        continue
-                    votes[(mem[tgt+1] << 8) | mem[tgt+2]] += 1
+                    v = (mem[tgt+1] << 8) | mem[tgt+2]
+                    if 0x1000 <= v <= 0x4FFF:
+                        votes[v] += 1
                 else:
-                    tt = hc05.decode(mem, tgt)[3]
-                    if tt is not None:
+                    tt = tgti[3]
+                    if tt is not None and 0x1000 <= tt <= 0x4FFF:
                         votes[tt] += 1
             if not votes or (len(votes) > 1 and
                              votes.most_common(1)[0][1] == votes.most_common(2)[1][1]):
@@ -225,14 +255,24 @@ def main():
                   % len(ramsyms))
             for ad, nm in ramsyms:
                 print('%04X  %s' % (ad, nm))
-        seen = set()
+        # A name claimed twice means two routines matched the same reference
+        # routine, and at most one of them is really it.  Numbering them
+        # nm__2, nm__3 would assert they are the same code, which is exactly
+        # what is in doubt - so the first keeps the name and the rest are
+        # left for naming by hand.
+        seen, clashes = set(), []
         for e, nm, note in out:
-            nm2, k = nm, 2
-            while nm2 in seen:
-                nm2 = '%s__%d' % (nm, k)
-                k += 1
-            seen.add(nm2)
-            print('%04X  %-22s%s' % (e, nm2, note))
+            if nm in seen:
+                clashes.append((e, nm))
+                continue
+            seen.add(nm)
+            print('%04X  %-22s%s' % (e, nm, note))
+        if clashes:
+            print()
+            print('# --- %d routine(s) matched a reference name already used here, '
+                  'and are left unnamed: ---' % len(clashes))
+            for e, nm in clashes:
+                print('# $%04X also looked like %s' % (e, nm))
         return
 
     print('%-10s %5s  %-15s %-15s %-20s %s'

@@ -1,5 +1,5 @@
 # annotations re-keyed from symbols.txt by tools/portnotes.py
-# 328 block comments moved, 17 dropped (no routine of that name here).
+# 331 block comments moved, 17 dropped (no routine of that name here).
 # 34 trailing comments moved by offset, 0 dropped.
 
 @1000
@@ -831,6 +831,13 @@
  -87 - so a longer seek gets a longer settling time before the firmware
  decides the seek has failed.
 
+@340A
+ Test family table
+ -----------------
+ Five three-byte jmp entries for the high nibble of Test's parameter.  The
+ last two both point at test_family_bad, so families $3X and $4X are
+ rejected the same way an out-of-range one is.
+
 @449E
  Sweep the sled and record where it stopped
  ------------------------------------------
@@ -1631,6 +1638,28 @@
 
  It saves and restores X around the multiply because mul destroys it, and
  bcd_savex is the only reason that byte exists.
+
+@42F6
+ Dead:  the inverse of bcd_to_bin
+ -------------------------
+ Sixty-eight bytes, the inverse of bcd_to_bin, and nothing reaches them.  No
+ instruction anywhere targets the range, no extended or indexed operand
+ addresses it, no vector points at it, and the sweep never decodes a byte of
+ it.  Forty-six 16-bit words elsewhere in the ROM happen to equal addresses
+ inside it, but every one is the operand of an unrelated instruction - about
+ what coincidence predicts for a 68-byte window.
+
+ It decodes cleanly, with no illegal opcodes, as restoring division by ten:
+ guard the $63 overflow, then four rounds of shift, subtract 10, add back if
+ it went negative, and rotate the digit into X; finally shift X up and
+ combine the nibbles with ora #$F0 / eor.
+
+ So the ROM carries a matched pair of conversions and calls only one of them.
+ Nothing ever needed to turn a binary value back into BCD - the firmware
+ works in BCD throughout and only converts the other way, for the sector
+ arithmetic in msf_to_sectors.
+
+ One of eighteen unreachable blocks; see NOTES.md for the full inventory.
 
 @433A
  Compare two MSF values
@@ -2749,6 +2778,35 @@
 
  All three variants are present in every image; only the one matching the
  region is referenced.  See str_note_america for how they are laid out.
+
+@3983
+ The region table, and three labels nothing reads
+ ------------------------------------------------
+ The five unlock fragments are the start of a longer block, and the rest of
+ it is the other two regions' fifth fragments, each introduced by a label
+ naming the region it belongs to:
+
+     $3950  "Licensed by" "Sony" "Computer" "Entertainment" "of America"
+     $397E  09 09
+     $3980  ";for North America area"   then  "(Europe)"   at $3997
+     $399F  09 09
+     $39A1  ";for Europe area"          then  "Inc."       at $39B1
+     $39B5  09 09 09
+     $39B8  ";for Japan area"
+
+ So the three ";for ... area" strings are labels for the three variants of
+ fragment 5, and the separators are tab characters.  In this image only
+ "of America" is referenced; "(Europe)" and "Inc." are the PAL and Japanese
+ fragments, live in those images and dead here, and none of the three labels
+ is read by anything in any image.
+
+ A semicolon starting each label, tabs between the groups, and the whole
+ thing sitting in the middle of a string table is hard to read as anything
+ but assembler source that was assembled as data rather than treated as
+ comment - the author labelling the three alternatives for whoever next had
+ to pick one, in a form the assembler took literally.  That is an inference
+ about how the bytes got there and not something they prove; what they do
+ establish is the layout above, and that the labels are never read.
 
 @4CA1
  The region string
