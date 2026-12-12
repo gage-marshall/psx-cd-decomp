@@ -9,3 +9,8 @@ build/
 __pycache__/
 *.pyc
 .DS_Store
+
+# The firmware dumps themselves are not distributed here; roms.manifest
+# records what they are so you can verify your own.  tools/convert.py reads
+# this directory, so keep it in place locally.
+roms/

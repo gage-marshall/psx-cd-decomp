@@ -32,7 +32,8 @@ do not settle a question the comments say so explicitly.
 ## Layout
 
 ```
-roms/                 the 15 dumps, .s19 and flat .bin (MAME-canonical, CRC verified)
+roms.manifest         size, CRC32, MD5 and SHA1 of the fifteen dumps, which
+                        are not included — see Building
 src/hardware.inc      register and memory-map equates, shared
 src/monitor.asm       the $FE00 boot ROM and debug monitor — byte-identical
                         across all twelve SC4309xx images
@@ -83,10 +84,22 @@ Use `cpu 68HC08`, not `68HC05` — ASL caps 6805/68HC05 code space at `$1FFF`
 (`SegLimits[SegCode]` in `code6805.c`), which rejects any `jmp` into the upper
 ROM. The 68HC08 setting accepts the same instructions without that limit.
 
+**The firmware dumps are not in this repository.** They are Sony's, and
+distributing them is not what this is for. They are the canonical MAME dumps,
+fifteen files, six flat `.bin` and nine Motorola `.s19`; `roms.manifest`
+records the size, CRC32, MD5 and SHA1 of each, so you can confirm you have
+the same bytes the source was reconstructed against.
+
 ```sh
-python3 -I tools/convert.py          # roms/*.s19 -> build/*.bin
+# put the fifteen dumps in roms/, then:
+python3 -I tools/checkroms.py        # are these the right files?
+python3 -I tools/convert.py          # roms/* -> build/*.bin
 bash   tools/verify.sh               # rebuild every image, diff, check deadness
 ```
+
+`verify.sh` is the whole claim of this repository: it assembles all fifteen
+images and diffs each against the dump. If your dumps are right it prints
+30 of 30 OK.
 
 To regenerate a source file after editing `symbols.txt` or `notes.txt`:
 
@@ -102,6 +115,7 @@ python3 -I tools/emit.py build/sc430930.bin \
 
 | | |
 |---|---|
+| `checkroms.py` | tests a `roms/` directory against `roms.manifest` |
 | `srec.py` | S-record parser; validates every length byte and checksum |
 | `port.sh` | the per-image pipeline: match, name, comment, emit, verify |
 | `match.py` | cross-image routine matcher; ports names by structural fingerprint |
@@ -152,3 +166,16 @@ Two things to keep in mind when reading the source:
 See `NOTES.md` for the findings in full, and for the corrections — several
 early conclusions were wrong and are recorded as such rather than quietly
 fixed.
+
+## No licence
+
+None is offered, and that is deliberate rather than an oversight. The
+firmware is Sony's; the names and commentary are a description of it. Nobody
+involved — Sony, me, or the model I worked with — has a clean claim to what
+this tree represents, so putting a licence on it would assert something none
+of us is in a position to assert.
+
+The datasheets in `docs/` are Sony's too. They are kept because the notes
+cite them by section and the work is unreadable without them; they are also
+the kind of document suppliers publish openly. The dumps are a different
+matter and are not here.

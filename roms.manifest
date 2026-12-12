@@ -1,0 +1,27 @@
+# The firmware dumps this tree reconstructs are not included here.
+#
+# They are the canonical MAME dumps; every file below is byte-exact
+# against the table in MAME PR #419.  Put them in roms/ and run
+# tools/convert.py, then tools/verify.sh will check the source against
+# them.  tools/checkroms.py tests a roms/ directory against this file.
+#
+# The .s19 CRC32 is of the S-record text, not of the firmware image;
+# the .bin CRC32 is of the 16896-byte image itself.  Both are listed
+# because MAME records the former and most other sources the latter.
+#
+# file                   size    crc32 md5                              sha1
+424660.bin              16896 f82a2a46 85dd7d26b0f6a432ec189ef9c5e3c7fb 095434948d4c71cdfaa069e91053443887a6d139
+424666.bin              16896 60bc954e f9c4aa63111479500979be7a72c444d3 80674353daf95ffb4bd15cc4bb8cfa713370dd45
+424684.bin              16896 84d46b2a 302cf1712478c21a079f588eeee0aaa3 9b06b1d407b784095ddbd45aeabafd689d2ee347
+sc430916.s19            45461 487c8a40 33a2afd3128e349cda3367dcfb642e90 0ae8348fb43ab80845b0166494edc3e1565a3ef7
+sc430920.s19            45461 8380a5a2 4514c16e285868b628a8b1edea355d64 6fe45fd6fb96b12a25a45f39b5efd0be5e3f3e86
+sc430924.s19            45461 dbe694b2 6651470c567bc8ba22dc650473dbd949 ac72cb616b1449fe29e52faf6aad389118852d73
+sc430925.s19            45461 c09aa0c2 ac6535c0d59426417ab8d6e2446c019c b9ad66cc8ea4d6e2eb2709ffb77c9647f679097a
+sc430929.bin            16896 ba87a3e0 3a3b384c1c006e0cf4644a0daa202237 f23458d13a518616a8592b8ddd668c052bc9be5a
+sc430930.s19            45461 587b84c2 9fb72123ad41170ac45e68967c6d3614 556c3adc37e4eb64fd463c54f7a310c483e0e835
+sc430934.s19            45461 6443740c 910a0e4f7bb9de520438a74bbf615cf1 d9734c7135c75dbe7733079a2d4244a28c9e966e
+sc430938.s19            45461 9744977a 67cacc9c9ea6e9ad42359c064910b122 f017d34a98a8a023f6752ba9ed749bb9e2b836d5
+sc430939.bin            16896 9eafb045 8970e902b2b4c81928f791a1c6dcf984 25d98454e567e064c06f840d57f763fb7c8b7219
+sc430940.s19            45461 fd1c6ee7 2de6eb70a85ce66762b90160e31fe2e3 e72b5093a3e25de1548be7668179ff3e001e3ec5
+sc430943.bin            16896 2669a1a7 7e1112946b305202b5026836a66769ae 62999e7f8429f381e19d44d2399b6017959f4f13
+sc430944.s19            45461 24011dfd c4541ae72483b3c6fa861ac63f7a53c2 db72ba02466942d1a1a07c4d855edd18f84de92e
