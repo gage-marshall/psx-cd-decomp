@@ -11,7 +11,8 @@ import sys, os, subprocess, tempfile, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rom, hc05
 
-ASL = '/Users/gagemarshall/psx_cd/toolchain/asl/bin'
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ASL = os.path.join(ROOT, 'toolchain', 'asl', 'bin')
 
 # ASL spells the bit ops `bset n,addr` / `brclr n,addr,dest`
 def operand(mem, pc, n, mn, o):
