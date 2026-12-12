@@ -107,7 +107,7 @@ def main():
     named = {}
     if a.symbols:
         for line in open(a.symbols):
-            line = line.split(';')[0].strip()
+            line = line.split(';')[0].split('#')[0].strip()
             if not line:
                 continue
             addr, name = line.split()[:2]

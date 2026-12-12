@@ -2832,41 +2832,56 @@
  stored length - unlock_entertainment carries the 13 as an immediate.
 
 @3974
- "of America"
- ------------
+ "of America" - fragment 5, and the region-specific one
+ ------------------------------------------------------
  Ten bytes, the fifth and last fragment the host has to send.  Matching it
  sets unlock_flags bit 5, which is the bit unlock_commit requires.
 
- Despite the name it is not region-specific: this string, and the four
- before it, are byte-identical in every one of the fifteen images.  The
- region-specific text is elsewhere - str_for_uc, which test_sub2 returns.
+ Unlike the four before it, this fragment changes with the region.  Each
+ image's unlock_of_area carries its own address and its own length, and there
+ are three variants across the family:
+
+     "of America"  10   sc430920  sc430930  sc430940  sc430944   NTSC:U/C
+     "(Europe)"     8   424684    sc430929  sc430939  sc430943   PAL
+     "Inc."         4   sc430916  sc430924  sc430925  sc430934   NTSC:J
+                        sc430938
+
+ Which are the three legal entities - Sony Computer Entertainment of America,
+ (Europe), and Inc. - so the five fragments together spell out the full
+ "Licensed by Sony Computer Entertainment <region>" string that the matching
+ disc carries.
+
+ All three variants are present in every image; only the one matching the
+ region is referenced.  See str_note_america for how they are laid out.
 
 @3980
- Dead text:  three region notes nothing reads
- --------------------------------------------
- Immediately after the five unlock fragments the ROM carries three more
- strings, each introduced by a semicolon:
+ The region table, and three labels nothing reads
+ ------------------------------------------------
+ The five unlock fragments are the start of a longer block, and the rest of
+ it is the other two regions' fifth fragments, each introduced by a label
+ naming the region it belongs to:
 
-     $3980   ";for North America area(Europe)"
-     $39A1   ";for Europe areaInc."
-     $39B8   ";for Japan area"
+     $3950  "Licensed by" "Sony" "Computer" "Entertainment" "of America"
+     $397E  09 09
+     $3980  ";for North America area"   then  "(Europe)"   at $3997
+     $399F  09 09
+     $39A1  ";for Europe area"          then  "Inc."       at $39B1
+     $39B5  09 09 09
+     $39B8  ";for Japan area"
 
- **Nothing reads any of them.**  No instruction addresses the range, and the
- only extended operands pointing into this string block at all are the five
- in the unlock handlers, which address the five fragments above.  They are
- dead data.
+ So the three ";for ... area" strings are labels for the three variants of
+ fragment 5, and the separators are tab characters.  In this image only
+ "of America" is referenced; "(Europe)" and "Inc." are the PAL and Japanese
+ fragments, live in those images and dead here, and none of the three labels
+ is read by anything in any image.
 
- Two things make them worth keeping in the source rather than collapsing to
- a byte count.  All three are present in every image regardless of its
- region - a Japanese drive carries the European note and vice versa - so
- they are not a region mechanism, just text.  And the leading semicolons
- look like assembler comment markers, which suggests these are a fragment of
- the original source's own commentary that ended up assembled into the
- output: a line such as ";for Japan area" that lost its newline, or a block
- of text deliberately placed where a string table was expected.
-
- That is a guess about how they got there, and it is only a guess.  What is
- certain is that they are never read, and that every image has all three.
+ A semicolon starting each label, tabs between the groups, and the whole
+ thing sitting in the middle of a string table is hard to read as anything
+ but assembler source that was assembled as data rather than treated as
+ comment - the author labelling the three alternatives for whoever next had
+ to pick one, in a form the assembler took literally.  That is an inference
+ about how the bytes got there and not something they prove; what they do
+ establish is the layout above, and that the labels are never read.
 
 @4C9E
  The region string

@@ -425,6 +425,51 @@ outside the tail padding.
 | `docs/state.md` | the ten flag bytes, bit by bit |
 | `docs/region.md` | the region lock, end to end |
 
+## 9b. Porting names across images
+
+`tools/match.py` matches routines between images structurally, since these are
+absolutely-linked and a routine's address moves with every revision. Two
+fingerprints per routine: **strict** keeps opcodes, immediates and RAM
+operands and blinds only ROM operands; **loose** keeps mnemonics and
+addressing modes alone, so it still matches when the RAM map has shifted.
+
+| image | routines | strict | loose | names portable | unmatched / instrs |
+|---|---|---|---|---|---|
+| 424666 | 227 | 58% | 61% | 56% | 89 / 3251 |
+| 424660 | 227 | 58% | 61% | 56% | 89 / 3253 |
+| 424684 | 263 | 71% | 75% | 68% | 67 / 2297 |
+| sc430916 | 262 | 70% | 73% | 66% | 70 / 2410 |
+| sc430920 | 262 | 71% | 75% | 68% | 66 / 2266 |
+| sc430924 | 265 | 69% | 72% | 66% | 73 / 2477 |
+| sc430925 | 301 | 90% | 93% | 88% | 21 / 749 |
+| **sc430929** | 294 | 99% | **100%** | 100% | **0 / 0** |
+| sc430934 | 296 | 90% | 91% | 85% | 27 / 1202 |
+| sc430938 | 307 | 71% | 73% | 67% | 83 / 3087 |
+| sc430939 | 307 | 71% | 74% | 68% | 80 / 3006 |
+| sc430940 | 307 | 72% | 74% | 69% | 80 / 3006 |
+| sc430943 | 309 | 71% | 73% | 68% | 82 / 3023 |
+| sc430944 | 309 | 72% | 73% | 68% | 82 / 3023 |
+
+Routine counts grow 227 → 263 → 295 → 307 → 309 across the run. The largest
+rework is **not** the gen-1 to gen-2 transition: `sc430938` (June 1998) is
+further from `sc430930` than `424684` (July 1995) is, by unmatched
+instructions. `sc430925` and `sc430934` are the closest unexplored images.
+
+`--port` writes a `symbols.txt` for a target image. Routine names transfer on
+fingerprint, with ties broken by address order; RAM names transfer by address;
+data labels - tables and strings, which have no fingerprint of their own - are
+located by finding an instruction that references them in the reference,
+stepping to the same offset in the matched routine, and reading the operand
+there. Every reference site votes, and disagreement is a miss rather than a
+guess. `tools/portnotes.py` then re-keys the commentary from addresses to
+names and back.
+
+**sc430929 is complete by this route** - 294/294 routines named, 328 of 345
+block comments carried over, byte-identical in both ranges - at the cost of
+one `image.asm` and the `rom_xor`/part-number bytes. It was worth doing for
+its own sake and because the port disagreed with me about `str_of_area` and
+turned out to be right (see the region fragment above).
+
 ## 10. Findings worth keeping
 
 **A reachable dispatch overrun.** `cmd_extended` builds its table index
@@ -438,18 +483,48 @@ all thirteen gen-2 images, 424684 (1995) through sc430944 (1999), with the
 same eight-entry table and the same mask each time. `test_dispatch` guards
 its own table with `cmp #$06 / bcc reject`; this one has no guard.
 
-**Three dead region strings.** After the five unlock fragments the ROM
-carries `";for North America area(Europe)"`, `";for Europe areaInc."` and
-`";for Japan area"` - and nothing reads any of them. All three are present
-in every image regardless of region. The leading semicolons look like
-assembler comment markers, which raises the possibility that a piece of the
-original source's own commentary ended up assembled into the output; that
-part is a guess, but the strings being unreferenced is not.
+**The fifth unlock fragment is region-specific**, which corrected an earlier
+mistake of mine. The five `"Licensed by Sony Computer Entertainment ..."`
+fragments the host must send end in a suffix naming the regional entity, and
+each image carries its own address *and length* for it:
 
-The one genuinely region-specific string is the short `str_for_uc` that
-`test_sub2` returns: `"for Japan"`, `"for Europe"` or `"for U/C"`. Its
-length is what shifts every address above it, and so the whole reason the
-three region pairs look so different byte for byte.
+| fragment 5 | len | images | region |
+|---|---|---|---|
+| `"of America"` | 10 | sc430920, sc430930, sc430940, sc430944 | NTSC:U/C |
+| `"(Europe)"` | 8 | 424684, sc430929, sc430939, sc430943 | PAL |
+| `"Inc."` | 4 | sc430916, sc430924, sc430925, sc430934, sc430938 | NTSC:J |
+
+All three are present in every image; only the matching one is referenced.
+The block interleaves them with a label naming the region each belongs to,
+the groups separated by tab characters:
+
+```
+$3950  "Licensed by" "Sony" "Computer" "Entertainment" "of America"
+$397E  09 09
+$3980  ";for North America area"   then  "(Europe)"  at $3997
+$399F  09 09
+$39A1  ";for Europe area"          then  "Inc."      at $39B1
+$39B5  09 09 09
+$39B8  ";for Japan area"
+```
+
+I had earlier called those three `";for ... area"` strings dead text with no
+purpose, having established only that nothing referenced them. They are
+never read, in any image - but they are labels for the three variants of
+fragment 5, not stray text, and each variant they label is live in its own
+images. A leading semicolon on each, tabs between the groups, and the whole
+thing embedded in a string table still reads as assembler source commentary
+assembled as data; that part is an inference, the layout is not.
+
+This surfaced only because the `sc430929` port disagreed with me: it placed
+`str_of_area` at `$399A`, I assumed the tool was wrong, and the tool was
+right - `unlock_of_area` there compares eight bytes against `"(Europe)"`
+where `sc430930` compares ten against `"of America"`.
+
+The shorter `str_for_uc` that `test_sub2` returns is separately
+region-specific: `"for Japan"`, `"for Europe"` or `"for U/C"`. Its length is
+what shifts every address above it, and so the whole reason the three region
+pairs look so different byte for byte.
 
 **The ROM names its own chips.** `"CXD2545Q"` and `"CXD1815Q"` are string
 constants at `$35F5` and `$3605`, returned by the `$6X` Test family. Both

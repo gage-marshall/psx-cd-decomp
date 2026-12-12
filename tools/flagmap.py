@@ -15,7 +15,7 @@ ents = sorted({e for e in (set(calls) | set(tabtgt) | {0x1000}) if 0x1000 <= e <
 named = {}
 if a.symbols:
     for line in open(a.symbols):
-        line = line.split(';')[0].strip()
+        line = line.split(';')[0].split('#')[0].strip()
         if line:
             w = line.split()
             named[int(w[0], 16)] = w[1]

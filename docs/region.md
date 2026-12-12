@@ -61,8 +61,12 @@ tests:
 That middle line is the whole of the bypass. `unlock_flags` bit 7 is set by
 command `$56`, at the end of the `$50`-`$57` sequence in which the host
 sends the fragments of `"Licensed by" "Sony" "Computer" "Entertainment"
-"of America"` and each is checked for an exact length. Nothing else in the
-ROM sets it.
+"of America"` and each is checked for an exact length.  The fifth names the
+regional entity and so differs per image - `"of America"` (10 bytes) on
+NTSC:U/C, `"(Europe)"` (8) on PAL, `"Inc."` (4) on NTSC:J - with all three
+variants present in every ROM and only the matching one referenced.
+
+Nothing else in the ROM sets it.
 
 **GetID.** `resp_push_status_x` branches on bits 7 and 6 when building the
 reply, so the host does not run the check - it reads out the verdict this

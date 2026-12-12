@@ -69,7 +69,7 @@ idx = {p: i for i, p in enumerate(pcs)}
 named = {}
 if a.symbols:
     for line in open(a.symbols):
-        line = line.split(';')[0].strip()
+        line = line.split(';')[0].split('#')[0].strip()
         if line:
             w = line.split()
             named[int(w[0], 16)] = w[1]

@@ -23,7 +23,7 @@ code, tables, tbl_span, calls, branches, tabtgt, dataref = emit.analyse(mem, 0x1
 syms = {}
 if a.symbols:
     for line in open(a.symbols):
-        line = line.split(';')[0].strip()
+        line = line.split(';')[0].split('#')[0].strip()
         if line:
             w = line.split()
             if len(w) >= 2:

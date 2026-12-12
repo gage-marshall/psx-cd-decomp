@@ -505,7 +505,7 @@
 395F  str_computer         ;   with no separators - each handler knows its
 3967  str_entertainment    ;   own offset and length
 3974  str_of_area
-3980  str_note_america     ; dead text; see the block comment        ; ";for North America area", and the other
+3980  str_note_america     ; ";for North America area"        ; ";for North America area", and the other
                            ;   region notes that follow it
 008B  arg_b0               ; also the host parameter count; see notes
 
@@ -837,7 +837,9 @@
 34F5  tbl_test_servo_cmd   ; the ten servo commands test_servo_raw can send
 43D9  tbl_jump_fwd         ; 9x9, [current minute][distance] -> jump count
 444A  tbl_jump_back        ; 9x9, the same for a backward seek
-39A1  str_note_europe      ; dead text
-39B8  str_note_japan       ; dead text
+39A1  str_note_europe      ; ";for Europe area"
+39B8  str_note_japan       ; ";for Japan area"
 4607  gain_restore_tracking   ; K23 then K07, both to the datasheet default
 01E9  dead_focus_arg       ; read by dead_servo_wait; nothing ever writes it
+3997  str_of_europe        ; "(Europe)" - fragment 5 for the PAL images
+39B1  str_of_japan         ; "Inc."     - fragment 5 for the NTSC:J images
