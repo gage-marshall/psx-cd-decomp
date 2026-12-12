@@ -595,6 +595,14 @@
 
  This is slot 5: CXD1782BR in gen 1.5.
 
+ The firmware's own string is wrong, though.  There is no CXD1782BR: the
+ part is the CXA1782BQ/BR, an RF signal processing servo amplifier, and its
+ datasheet is in docs/.  Sony's prefixes are not arbitrary - CXA is analogue
+ and CXD digital - so a bipolar RF amplifier was never going to be a CXD.
+ The ROM says CXD in every gen-1.5 image; it is reproduced here as the
+ firmware has it, because that is what the bytes say, and corrected here
+ rather than silently.
+
 @test_sub4
  Host test command: report the signal processor's part number
  ------------------------------------------------------------

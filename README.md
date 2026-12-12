@@ -52,7 +52,8 @@ src/<image>/
   deadcode.txt        generated: verified-unreachable ranges, which are
                         disassembled rather than dumped as bytes
 docs/                 the register maps, command table, state machines, and
-                        the CXD2545 / CXD1199AQ datasheets the work rests on
+                        the CXD2545 / CXD2510Q / CXD1199AQ / CXA1782 datasheets
+                        the work rests on
 tools/                the analysis and emission pipeline
 NOTES.md              the full findings log, including every correction made
 ```

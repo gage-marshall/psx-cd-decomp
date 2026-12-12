@@ -120,10 +120,10 @@ out of each ROM.
 |---|---|---|---|---|
 | 424660 | SCPH-1000 NTSC:J (later) | `424660` | — | — |
 | 424666 | SCPH-1000 NTSC:J (early) | `424666` | — | — |
-| 424684 | SCPH-1002 PAL (early PU-8) | `424684` | `for Europe` | CXD1782BR / CXD2510Q / CXD1199BQ |
-| SC430916 | SCPH-5000 NTSC:J | `430916` | `for Japan` | CXD1782BR / CXD2510Q / CXD1199BQ |
-| SC430920 | DTL-H1202 PAL (devkit) | `430920` | `for US/AEP` | CXD1782BR / CXD2510Q / CXD1199BQ |
-| SC430924 | SCPH-5903 NTSC:J | `430924` | `for Japan` | CXD1782BR / CXD2510Q / CXD1199BQ |
+| 424684 | SCPH-1002 PAL (early PU-8) | `424684` | `for Europe` | CXD1782BR* / CXD2510Q / CXD1199BQ |
+| SC430916 | SCPH-5000 NTSC:J | `430916` | `for Japan` | CXD1782BR* / CXD2510Q / CXD1199BQ |
+| SC430920 | DTL-H1202 PAL (devkit) | `430920` | `for US/AEP` | CXD1782BR* / CXD2510Q / CXD1199BQ |
+| SC430924 | SCPH-5903 NTSC:J | `430924` | `for Japan` | CXD1782BR* / CXD2510Q / CXD1199BQ |
 | SC430925 | SCPH-5500 NTSC:J | `430925` | `for Japan` | CXD2545Q / CXD2545Q / CXD1815Q |
 | SC430929 | SCPH-5502 PAL | `430929` | `for Europe` | CXD2545Q / CXD2545Q / CXD1815Q |
 | SC430930 | SCPH-5501 NTSC:U/C | `430930` | `for U/C` | CXD2545Q / CXD2545Q / CXD1815Q |
@@ -701,3 +701,16 @@ and an `rti` — and `str_region`, 82 bytes of ASCII ending in a `bra`. Both
 are named data labels, and candidates starting at a `tbl_` or `str_` label
 are now dropped. The same classifier also missed three real blocks, so it is
 used only to *propose* candidates; `audit.py` decides.
+
+### The firmware misnames the RF amplifier
+
+`test_sub3` returns `CXD1782BR` in every gen-1.5 image. No such part exists.
+The chip is the **CXA1782BQ/BR**, an RF signal processing servo amplifier for
+CD players, and its datasheet is `docs/CXA1782BQ-BR.pdf`. Sony's prefixes
+distinguish analogue parts (`CXA`) from digital ones (`CXD`), and a bipolar
+silicon monolithic RF amplifier is firmly the former.
+
+So the string in the ROM is a typo of Sony's own, carried in all four
+gen-1.5 images. The source reproduces it exactly — it has to, the bytes are
+the bytes — and the comment on `test_sub3` says what the part really is.
+Marked `*` in the table above.
