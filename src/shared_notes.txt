@@ -637,3 +637,113 @@
  Note that the MSF bytes go in swapped: $57 to $99, $58 to $98, $59 to $9B.
  The peer wants them in that order, and doing it here costs nothing because
  the bytes are being copied anyway.
+
+@dead_nibble_split
+ Unreachable: split a byte into nibbles, and put it back together
+ ----------------------------------------------------------------
+ Two routines sharing a span.  The first puts the low nibble in $8F and the
+ high one in $8E; the second reassembles them.  Live code does the same work
+ inline wherever it needs it.
+
+@dead_divide
+ Unreachable: divide by repeated subtraction
+ -------------------------------------------
+ Eight passes of shift-and-subtract: $88 against $8A, quotient accumulating
+ in $8B, with one more subtraction after the loop.  The part has no divide
+ instruction, so this is how a divide would have been done.  Gen 1 and gen
+ 1.5 only; later images drop it.
+
+@dead_servo_start
+ Unreachable: start the spindle and wait for it
+ ----------------------------------------------
+ The longest dead block in the ROM, around fifty instructions.  Sends CLV
+ off ($EE), tracking off ($20), a focus sequence, then $13 and $31, reads a
+ value back and sends it offset by $30, and finishes with $25.  The second
+ half is a two-level nested countdown on $88-$8B polling SENS, with $40 bit
+ 4 recording which way it ended - the same two-budget idea the live
+ sens_wait family uses, written out by hand instead of called.
+
+ Present in every image from sc430925 on, never reached in any of them.
+
+@dead_bin_to_bcd16
+ Unreachable: convert a 16-bit value to BCD
+ ------------------------------------------
+ The wider sibling of bin_to_bcd, which is itself dead.  Subtracts 200 and
+ 100 to get the hundreds, then four rounds of subtract-10-and-rotate for the
+ tens and units, assembling the result across A and X.  The closing
+ `ora #$F0 / eor $01FB` turns it into the packed form the caller wanted.
+ Gen 2 only.
+
+@dead_servo_readback
+ Unreachable: read three bytes back from the servo
+ -------------------------------------------------
+ Sends command $81 with payload $20, switches the SPI off and the hand-rolled
+ reader on, takes three bytes, and tests the low nibble of the third: zero
+ returns zero, anything else returns $FF.  A yes-or-no answer built from a
+ three-byte read.  Gen 2 only.
+
+@dead_sens_poll
+ Unreachable: poll PORTB bit 6 with two countdowns
+ -------------------------------------------------
+ Sends $7E, then watches PORTB bit 6 through a pair of counters in $88 and
+ $8F, tracking the line's state in $4A bit 1 so it can tell a transition
+ from a level.  Ends by setting $40 bit 4 and $4A bit 0.  The tail reloads
+ $01E9 and $01EA with $04 when the sequence selector is 1 and rejoins the
+ live code.
+
+@dead_track_end
+ Unreachable: decide whether the track has finished
+ --------------------------------------------------
+ Tests the drive state for $0A or $0C, checks $45 bit 2 and $51, and on a
+ match clears $6B, $70 and $42 bit 3 before jumping into the live handler
+ with $80 in A.  Gen 1.5 only.
+
+@dead_clear_readback
+ Unreachable: clear the sixteen readback bytes
+ ---------------------------------------------
+ `sta $0230,X` down from $0F, then once more at the base, so all sixteen
+ bytes are cleared - the loop alone would miss index 0, which is why the
+ extra store is there.  In sc430925 the same block clears $023D instead,
+ that image having moved the buffer.
+
+@dead_test_servo_dump
+ Unreachable: a test command that dumps servo registers
+ ------------------------------------------------------
+ Requires the top nibble of $01E0 to be $50 and answers error $06 if not.
+ Then it reads decoder register $11, and while bit 4 of the result is set,
+ reads register $12 repeatedly into the readback buffer, counting up in $8B.
+ Afterwards it takes the low nibble of $01E0, multiplies it by three, and
+ uses it to index a jump table.
+
+ Present in six images - sc430916, 924, 925, 934, 938 and the ones that
+ share their layout - and unreachable in all of them: the test dispatcher
+ that would have called it no longer has an entry for it.
+
+@dead_timer_78
+ Unreachable: a countdown tick on $78
+ ------------------------------------
+ Returns early unless $46 bit 4 is clear, the drive state is $04, $6A bit 0
+ is set and PORTB bit 4 is clear; then decrements $78 and, at zero, sets
+ PORTE bit 6, calls a handler and jumps into the live tick, reloading $78
+ with $1E.  sc430920 only - the devkit image.
+
+
+@dead_servo_sens_wait
+ Unreachable: the SENS wait inside dead_servo_start
+ --------------------------------------------------
+ Called from the first half of dead_servo_start, which is itself unreachable.
+ Clears $40 bit 4, loads $20 into both $88 and $8A with their low halves
+ zeroed, sends $01E9 offset by $30, and then spends two counters against
+ SENS: $88/$89 on every pass, bounding the whole wait, and $8A/$8B only
+ while the line is asserted, bounding how long the condition may persist.
+ Sets $40 bit 4 on the way out.
+
+ The live sens_wait family does the same thing as a called routine with the
+ limits passed in; here the limits are written into the code.
+
+@dead_track_end_tail
+ Unreachable: dead_track_end's tail
+ ----------------------------------
+ Three instructions: unless $45 bit 3 is clear and $90 bit 1 set, jump into
+ the live handler. Reached by a call from dead_track_end's own body, so it is
+ dead for the same reason that is.

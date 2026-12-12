@@ -24,9 +24,46 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rom, hc05, emit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SHARED = 'src/shared_dead.txt'   # fingerprint -> name, for blocks the
+                                 # reference image does not have
 ORDER = ['424666','424660','424684','sc430916','sc430920','sc430924','sc430925',
          'sc430929','sc430934','sc430938','sc430939','sc430940','sc430943','sc430944']
 ENDS = ('RTS', 'RTI', 'JMP', 'BRA')
+
+
+def blockfp(mem, lo, hi):
+    """A content key for a dead block, with ROM operands blinded.
+
+    The same block sits at a different address in each image and its calls
+    point at different places, so the key keeps the mnemonics and the
+    direct-page and immediate operands and drops the rest.  That is enough
+    to tell these blocks apart - no two of the twenty-three collide - and
+    stable enough that one name covers every image holding the block.
+    """
+    out, p = [], lo
+    while p <= hi:
+        try:
+            n, mnem, ops, tgt, byt = hc05.decode(mem, p)
+        except Exception:
+            return None
+        out.append(mnem if (tgt is not None and tgt >= 0x1000) else mnem + ' ' + ops)
+        p += n
+    return '|'.join(out)
+
+
+def load_shared():
+    """fingerprint -> name, from SHARED."""
+    out = {}
+    if os.path.exists(os.path.join(ROOT, SHARED)):
+        for line in open(os.path.join(ROOT, SHARED)):
+            # Only a leading # is a comment: a fingerprint holds immediates
+            # like "#$0A", so splitting on the first # truncates it.
+            if line.startswith('#') or not line.strip():
+                continue
+            nm, _, fp = line.rstrip('\n').partition('\t')
+            if fp:
+                out[fp] = nm.strip()
+    return out
 
 
 def load(path):
@@ -90,6 +127,7 @@ ap.add_argument('--write', action='store_true')
 ap.add_argument('--min', type=int, default=4)
 a = ap.parse_args()
 
+shared = load_shared()
 refmem = rom.load('build/%s.bin' % a.ref)
 refdead = []
 for line in open('src/%s/deadcode.txt' % a.ref):
@@ -98,7 +136,8 @@ for line in open('src/%s/deadcode.txt' % a.ref):
         rng, _, nm = line.partition(' ')
         lo, hi = [int(x, 16) for x in rng.split('-')]
         refdead.append((lo, hi, nm.strip(),
-                        bytes(refmem[x] for x in range(lo, hi + 1))))
+                        bytes(refmem[x] for x in range(lo, hi + 1)),
+                        blockfp(refmem, lo, hi)))
 
 for img in (a.images or ORDER):
     mem = rom.load('build/%s.bin' % img)
@@ -107,7 +146,7 @@ for img in (a.images or ORDER):
     cand = {}
 
     # 1. the reference's blocks, found by content, only where unambiguous
-    for lo, hi, nm, want in refdead:
+    for lo, hi, nm, want, _reffp in refdead:
         if len(want) < a.min:
             continue
         hits = []
@@ -121,7 +160,14 @@ for img in (a.images or ORDER):
         if len(hits) == 1:
             cand[hits[0]] = (hits[0] + len(want) - 1, nm)
 
-    # 2. gaps in this image's closure that read as code
+    # 2. gaps in this image's closure that read as code.  A gap may well be
+    # a block the reference has, whose bytes differ only because its calls
+    # point somewhere else; match those on the blinded fingerprint so they
+    # keep the reference's name instead of being named again here.
+    byfp = {}
+    for lo, hi, nm, want, reffp in refdead:
+        if reffp:
+            byfp.setdefault(reffp, nm)
     code, tables, tbl_span, calls, branches, tabtgt, dataref = \
         emit.analyse(mem, 0x1000, 0x4FFF)
     # code is keyed by instruction start, so an operand byte is not in it.
@@ -152,8 +198,16 @@ for img in (a.images or ORDER):
         if nm.startswith('tbl_') or nm.startswith('str_'):
             continue        # a named data table, whatever its bytes decode to
         if is_code(mem, lo, hi):
-            cand[lo] = (hi, nm or 'dead_%04X' % lo)
+            fp = blockfp(mem, lo, hi)
+            cand[lo] = (hi, byfp.get(fp) or nm or 'dead_%04X' % lo)
 
+    # A block the reference does not have takes its name from SHARED, keyed
+    # by content, so one entry names it in every image that holds it.
+    for lo, (hi, nm) in list(cand.items()):
+        if nm.startswith('dead_') and len(nm) == 9 and nm[5:].isalnum():
+            fp = blockfp(mem, lo, hi)
+            if fp and fp in shared:
+                cand[lo] = (hi, shared[fp])
     spans = sorted((lo, hi, nm) for lo, (hi, nm) in cand.items())
     good = audit(img, spans)
     rows = sorted(good)

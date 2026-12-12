@@ -1,5 +1,5 @@
 # annotations re-keyed from symbols.txt by tools/portnotes.py
-# 274 block comments moved, 74 dropped (no routine of that name here).
+# 286 block comments moved, 68 dropped (no routine of that name here).
 # 32 trailing comments moved by offset, 2 dropped.
 
 @1000
@@ -2836,6 +2836,110 @@
  Its values are larger throughout, so a backward seek of the same duration
  is given more steps than a forward one.
 
+@1111
+ Dead:  an earlier clear_ram
+ ---------------------------
+ Byte for byte the same job as the live clear_ram at $10F2 - clra, then
+ three loops filling $40-$BF, $0100-$01FF and the start of page 2 - except
+ that this one stops page 2 at $022F and the live one carries on to $023F.
+
+ Sixteen bytes more RAM to clear is exactly what the newer sector and
+ subheader fields at $0230-$023F need, so the live version looks like this
+ one with its last loop bound raised.  Unreachable: see tools/audit.py.
+
+@18B6
+ Dead:  a seek-time estimate
+ ---------------------------
+ Converts the target minute with bcd_to_bin, looks the result up in
+ tbl_seek_time, divides by $08CA, and compares the quotient against the
+ current position to decide a direction and a step count - then jumps into
+ the live seek code at $1B49, or back to $18C8 if it is already there.
+
+ The live firmware does this with tbl_jump_fwd and tbl_jump_back instead,
+ which replace the divide with a table lookup.  This is the arithmetic the
+ tables were built to avoid.  Unreachable.
+
+@2379
+ Dead:  a CD-ROM mode entry
+ --------------------------
+ Four conditions - TOC valid, servo_flags bit 6, $B1 bit 0, and the start-up
+ sequence past step 10 - then sets $B7 bit 4, calls set_mode_cdrom and
+ writes $01 to decoder register $0A.  Unreachable.
+
+@292E
+ Dead:  the lead-out test that went with it
+ ------------------------------------------
+ Tests gain_flags bit 5 and read_flags bit 1, then checks the four position
+ bytes at $0211-$0214 for $AA (the lead-out marker) and for all-zero, and
+ branches to dead_track_range.  Part of the same superseded cluster as
+ dead_track_next.
+
+@2970
+ Dead:  the range setter itself
+ ------------------------------
+ Compares $01C6 against servo_flags, and either reuses $01C6 or runs the
+ current value through $42D5 before falling into the live set_track_range;
+ the other path bcd_incs $01F9.  Unreachable - see dead_track_next.
+
+@41BC
+ Dead:  three named delays
+ -------------------------
+ Three two-instruction entries - ldx #$01, ldx #$06, ldx #$FF - each
+ branching into wait_ticks.  Named constants for one tick, six ticks and
+ 255, which the live callers set up themselves instead.  All three
+ unreachable.
+
+@446B
+ Dead:  three position accessors
+ -------------------------------
+ dead_end_pos returns either $01FA or $0212 depending on subq_flags bit 5;
+ dead_end_track does the same for $01F9 and $0211 and jumps to last_track if
+ the value is $AA; dead_sens_delay is a twelve-iteration software delay
+ followed by a SENS read into the carry.
+
+ The live code reads these pairs at each site rather than through an
+ accessor.  All three unreachable.
+
+@192A
+ Unreachable: load a position byte and jump into the seek path
+ -------------------------------------------------------------
+ Five bytes - `lda $0220` then `bra` into dead_seek_estimate's successor.
+ Nothing reaches it.
+
+@1D73
+ Unreachable: the two-entry table that keeps two dead blocks dead
+ ----------------------------------------------------------------
+ Two `jmp` entries, at dead_track_next and dead_track_check.  This table is
+ the only thing in the ROM that names either of them, and nothing reaches
+ the table, so all three are unreachable together - which is why the
+ reachability walk has to be taken to a fixed point rather than stopped
+ after one pass.
+
+ It is also why a search for routines with no callers does not find dead
+ code: these two have a caller, and it is dead.
+
+@41C0
+ Unreachable: wait six ticks
+ ---------------------------
+ `ldx #$06` and a branch into wait_ticks.  One of three fixed-argument
+ entries sitting in a row - 1, 6 and 255 ticks - of which only the middle
+ one and wait_255 are dead here; wait_255 is live in six other images.
+
+@43E6
+ Unreachable: subtract one in BCD
+ --------------------------------
+ `ldx #$01` into bcd_sub - a decrement that keeps the result a valid packed
+ BCD pair, which a plain `deca` would not: $10 would become $0F rather than
+ $09.  Live code calls bcd_sub directly with the amount it wants.
+
+@4486
+ Unreachable: a short delay that reports SENS
+ --------------------------------------------
+ Counts twelve down to zero, then samples PORTB bit 7 and returns the answer
+ in the carry - clear for low, set for high.  Returning a condition in the
+ carry rather than in A is how most of this firmware's predicates work, so
+ the caller would have branched on it directly.
+
 @49D5
  Put the servo back after the licensed-disc check
  ------------------------------------------------
@@ -2848,6 +2952,44 @@
  ---------------------------------------------
  Same shape as spinup_sens_wait; limits $4000 and $2000, so it allows far
  longer than the others.
+
+@1C7C
+ Unreachable: divide by repeated subtraction
+ -------------------------------------------
+ Eight passes of shift-and-subtract: $88 against $8A, quotient accumulating
+ in $8B, with one more subtraction after the loop.  The part has no divide
+ instruction, so this is how a divide would have been done.  Gen 1 and gen
+ 1.5 only; later images drop it.
+
+@4803
+ Unreachable: split a byte into nibbles, and put it back together
+ ----------------------------------------------------------------
+ Two routines sharing a span.  The first puts the low nibble in $8F and the
+ high one in $8E; the second reassembles them.  Live code does the same work
+ inline wherever it needs it.
+
+@215C
+ Unreachable: poll PORTB bit 6 with two countdowns
+ -------------------------------------------------
+ Sends $7E, then watches PORTB bit 6 through a pair of counters in $88 and
+ $8F, tracking the line's state in $4A bit 1 so it can tell a transition
+ from a level.  Ends by setting $40 bit 4 and $4A bit 0.  The tail reloads
+ $01E9 and $01EA with $04 when the sequence selector is 1 and rejoins the
+ live code.
+
+@282A
+ Unreachable: decide whether the track has finished
+ --------------------------------------------------
+ Tests the drive state for $0A or $0C, checks $45 bit 2 and $51, and on a
+ match clears $6B, $70 and $42 bit 3 before jumping into the live handler
+ with $80 in A.  Gen 1.5 only.
+
+@2858
+ Unreachable: dead_track_end's tail
+ ----------------------------------
+ Three instructions: unless $45 bit 3 is clear and $90 bit 1 set, jump into
+ the live handler. Reached by a call from dead_track_end's own body, so it is
+ dead for the same reason that is.
 
 @482C
  Clear the GetID response bytes

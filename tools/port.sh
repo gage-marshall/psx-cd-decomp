@@ -40,9 +40,14 @@ if [ -f "$d/extra.txt" ]; then
         cat "$d/extra.txt" >> "$d/symbols.txt"
 fi
 
+# Both deadcode.txt files are named: the reference's so its dead-block
+# commentary can be re-keyed by name like everything else, and this image's
+# so those names exist to re-key onto.  Dead blocks live in deadcode.txt
+# rather than symbols.txt, so without them no note can reach one.
 python3 -I tools/portnotes.py --from-symbols "src/$ref/symbols.txt" \
         --to-symbols "$d/symbols.txt" --notes "src/$ref/notes.txt" \
         --image "build/$img.bin" --shared src/shared_notes.txt \
+        --from-dead "src/$ref/deadcode.txt" --dead "$d/deadcode.txt" \
         > "$d/notes.txt" 2>/dev/null
 # Dead blocks are listed so the emitter disassembles them instead of
 # dumping opaque bytes; see src/<img>/deadcode.txt.

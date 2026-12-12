@@ -8,22 +8,22 @@
 # Every one was then put to tools/audit.py; only the
 # blocks it found unreachable are listed.
 1114-113B  dead_clear_ram
-18B6-18F2  dead_18B6
+18B6-18F2  dead_seek_estimate
 192A-192E  dead_pos_load
-1C7C-1C9F  dead_1C7C
-1D73-1D78  dead_1D73
-215C-21A9  dead_215C
-2379-2396  dead_2379
-282A-2861  dead_282A
+1C7C-1C9F  dead_divide
+1D73-1D78  dead_track_table
+215C-21A9  dead_sens_poll
+2379-2396  dead_mode_setup
+282A-2861  dead_track_end
 292E-2957  dead_track_check
-2970-2990  dead_2970
-3A81-3AC0  dead_3A81
-3C1C-3C28  dead_3C1C
+2970-2990  dead_track_range
+3A81-3AC0  dead_test_servo_dump
+3C1C-3C28  dead_clear_readback
 421F-4222  dead_wait1
 4223-4226  dead_wait6
-4449-444E  dead_4449
+4449-444E  dead_bcd_dec
 4467-44AA  bin_to_bcd
 44CE-44D7  dead_end_pos
 44E9-44F4  dead_sens_delay
-4639-464B  dead_4639
-48A3-48C0  dead_48A3
+4639-464B  dead_dec_write
+48A3-48C0  dead_nibble_split

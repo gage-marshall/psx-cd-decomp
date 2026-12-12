@@ -563,3 +563,7 @@
 39B4  str_of_japan
 39BB  str_note_japan
 42F6  bin_to_bcd
+
+# The second half of dead_servo_start: the two-budget SENS wait,
+# reached by a jsr from the first half.
+281F  dead_servo_sens_wait

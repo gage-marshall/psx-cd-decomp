@@ -223,6 +223,17 @@ clear_ram_loop3:
 clear_ram_ret:
                 rts
 
+;==========================================================================
+;  Dead:  an earlier clear_ram
+;  ---------------------------
+;  Byte for byte the same job as the live clear_ram at $10F2 - clra, then
+;  three loops filling $40-$BF, $0100-$01FF and the start of page 2 - except
+;  that this one stops page 2 at $022F and the live one carries on to $023F.
+;
+;  Sixteen bytes more RAM to clear is exactly what the newer sector and
+;  subheader fields at $0230-$023F need, so the live version looks like this
+;  one with its last loop bound raised.  Unreachable: see tools/audit.py.
+;==========================================================================
 dead_clear_ram:
                 clra
                 ldx     #$80
@@ -1721,7 +1732,19 @@ toc_read_step37:
                 sta     recovery_code
                 jmp     dec_ctrl_set20
 
-dead_1964:
+;==========================================================================
+;  Dead:  a seek-time estimate
+;  ---------------------------
+;  Converts the target minute with bcd_to_bin, looks the result up in
+;  tbl_seek_time, divides by $08CA, and compares the quotient against the
+;  current position to decide a direction and a step count - then jumps into
+;  the live seek code at $1B49, or back to $18C8 if it is already there.
+;
+;  The live firmware does this with tbl_jump_fwd and tbl_jump_back instead,
+;  which replace the divide with a table lookup.  This is the arithmetic the
+;  tables were built to avoid.  Unreachable.
+;==========================================================================
+dead_seek_estimate:
                 lda     read_min
                 jsr     bcd_to_bin
                 tax
@@ -1738,25 +1761,25 @@ dead_1964:
                 jsr     bcd_to_bin
                 clrx
 
-dead_1964_loop:
+dead_seek_estimate_loop:
                 incx
                 sub     servo_arg1
-                bcc     dead_1964_loop
+                bcc     dead_seek_estimate_loop
                 decx
-                brclr   3,seek_flags,dead_1964_step1
+                brclr   3,seek_flags,dead_seek_estimate_step1
                 cpx     #$01
-                bcs     dead_1964_step3
-                brset   3,seek_flags,dead_1964_step2
+                bcs     dead_seek_estimate_step3
+                brset   3,seek_flags,dead_seek_estimate_step2
 
-dead_1964_step1:
+dead_seek_estimate_step1:
                 incx
 
-dead_1964_step2:
+dead_seek_estimate_step2:
                 stx     sector_lo
                 clr     sector_hi
                 jmp     seek_execute_tail1
 
-dead_1964_step3:
+dead_seek_estimate_step3:
                 ldx     seek_dist_frame
                 jmp     toc_read_tail1
 
@@ -1819,6 +1842,12 @@ set_bound_flag_step:
                 bclr    3,seek_flags
                 rts
 
+;==========================================================================
+;  Unreachable: load a position byte and jump into the seek path
+;  -------------------------------------------------------------
+;  Five bytes - `lda $0220` then `bra` into dead_seek_estimate's successor.
+;  Nothing reaches it.
+;==========================================================================
 dead_pos_load:
                 lda     last_min
                 bra     dead_pos_load_tail
@@ -2361,8 +2390,20 @@ timer_task_64_step:
 timer_task_64_ret:
                 rts
 
-dead_1D09:
-                jmp     dead_1D09_tail
+;==========================================================================
+;  Unreachable: the two-entry table that keeps two dead blocks dead
+;  ----------------------------------------------------------------
+;  Two `jmp` entries, at dead_track_next and dead_track_check.  This table is
+;  the only thing in the ROM that names either of them, and nothing reaches
+;  the table, so all three are unreachable together - which is why the
+;  reachability walk has to be taken to a fixed point rather than stopped
+;  after one pass.
+;
+;  It is also why a search for routines with no callers does not find dead
+;  code: these two have a caller, and it is dead.
+;==========================================================================
+dead_track_table:
+                jmp     dead_track_table_tail
                 db      $CC,$2A,$0B
 
 ;==========================================================================
@@ -3658,13 +3699,20 @@ timer_task_72:
 timer_task_72_ret:
                 rts
 
-dead_23A9:
-                brclr   7,drive_flags,dead_23A9_ret
-                brclr   6,subq_ctladr,dead_23A9_ret
-                brclr   0,dec_reg01,dead_23A9_ret
+;==========================================================================
+;  Dead:  a CD-ROM mode entry
+;  --------------------------
+;  Four conditions - TOC valid, servo_flags bit 6, $B1 bit 0, and the start-up
+;  sequence past step 10 - then sets $B7 bit 4, calls set_mode_cdrom and
+;  writes $01 to decoder register $0A.  Unreachable.
+;==========================================================================
+dead_mode_setup:
+                brclr   7,drive_flags,dead_mode_setup_ret
+                brclr   6,subq_ctladr,dead_mode_setup_ret
+                brclr   0,dec_reg01,dead_mode_setup_ret
                 lda     seq_step
                 cmp     #$0A
-                bcs     dead_23A9_ret
+                bcs     dead_mode_setup_ret
                 bset    4,dec_ctrl
                 jsr     set_mode_cdrom
                 ldx     #$0A
@@ -3672,7 +3720,7 @@ dead_23A9:
                 lda     #$01
                 jsr     dec_write
 
-dead_23A9_ret:
+dead_mode_setup_ret:
                 rts
 
 ;==========================================================================
@@ -4571,7 +4619,17 @@ timer_task_010F:
 timer_task_010F_ret:
                 rts
 
-dead_2868:
+;==========================================================================
+;  Dead:  a servo start with a timeout
+;  -----------------------------------
+;  Sends CLVS ($EE), $20, waits 100 ticks, runs autogain_setup_b, sends $13
+;  and $31, calls dead_servo_wait, then a focus value, clv_mode_pick and $25.
+;
+;  The shape matches start-up steps 6 and 7, which do the same bring-up with
+;  the same commands - so this is the single routine those steps were split
+;  out of.  Unreachable.
+;==========================================================================
+dead_servo_start:
                 lda     #$EE
                 jsr     servo_send
                 lda     #$20
@@ -4583,7 +4641,7 @@ dead_2868:
                 jsr     servo_send
                 lda     #$31
                 jsr     servo_send
-                jsr     sub_289A
+                jsr     dead_servo_sens_wait
                 lda     arg_index
                 add     #$30
                 jsr     servo_send
@@ -4593,8 +4651,20 @@ dead_2868:
                 jsr     servo_send
                 rts
 
-; 1 caller(s)
-sub_289A:
+;==========================================================================
+;  Unreachable: the SENS wait inside dead_servo_start
+;  --------------------------------------------------
+;  Called from the first half of dead_servo_start, which is itself unreachable.
+;  Clears $40 bit 4, loads $20 into both $88 and $8A with their low halves
+;  zeroed, sends $01E9 offset by $30, and then spends two counters against
+;  SENS: $88/$89 on every pass, bounding the whole wait, and $8A/$8B only
+;  while the line is asserted, bounding how long the condition may persist.
+;  Sets $40 bit 4 on the way out.
+;
+;  The live sens_wait family does the same thing as a called routine with the
+;  limits passed in; here the limits are written into the code.
+;==========================================================================
+dead_servo_sens_wait:
                 bclr    4,drive_flags
                 lda     #$20
                 sta     servo_arg0
@@ -4606,36 +4676,36 @@ sub_289A:
                 add     #$30
                 jsr     servo_send
 
-sub_289A_loop:
-                brclr   7,PORTB,sub_289A_step2
+dead_servo_sens_wait_loop:
+                brclr   7,PORTB,dead_servo_sens_wait_step2
                 lda     arg_b0
-                bne     sub_289A_step1
+                bne     dead_servo_sens_wait_step1
                 dec     arg_b0
                 lda     servo_tmp
-                beq     sub_289A_step4
+                beq     dead_servo_sens_wait_step4
                 dec     servo_tmp
-                bra     sub_289A_step2
+                bra     dead_servo_sens_wait_step2
 
-sub_289A_step1:
+dead_servo_sens_wait_step1:
                 dec     arg_b0
 
-sub_289A_step2:
+dead_servo_sens_wait_step2:
                 lda     servo_arg1
-                bne     sub_289A_step3
+                bne     dead_servo_sens_wait_step3
                 dec     servo_arg1
                 lda     servo_arg0
-                beq     sub_289A_ret
+                beq     dead_servo_sens_wait_ret
                 dec     servo_arg0
-                bra     sub_289A_loop
+                bra     dead_servo_sens_wait_loop
 
-sub_289A_step3:
+dead_servo_sens_wait_step3:
                 dec     servo_arg1
-                bra     sub_289A_loop
+                bra     dead_servo_sens_wait_loop
 
-sub_289A_step4:
+dead_servo_sens_wait_step4:
                 bset    4,drive_flags
 
-sub_289A_ret:
+dead_servo_sens_wait_ret:
                 rts
 
 ;==========================================================================
@@ -4910,7 +4980,7 @@ status_clear_active:
                 bclr    7,status
                 rts
 
-dead_1D09_tail:
+dead_track_table_tail:
                 brclr   0,audio_flags,status_clear_active_step
                 lda     pos_tno
                 jsr     bcd_inc
@@ -4921,12 +4991,20 @@ status_clear_active_step:
                 lda     #$01
                 rts
 
+;==========================================================================
+;  Dead:  the lead-out test that went with it
+;  ------------------------------------------
+;  Tests gain_flags bit 5 and read_flags bit 1, then checks the four position
+;  bytes at $0211-$0214 for $AA (the lead-out marker) and for all-zero, and
+;  branches to dead_track_range.  Part of the same superseded cluster as
+;  dead_track_next.
+;==========================================================================
 dead_track_check:
                 brclr   5,drive_state,dead_track_check_step1
                 brset   1,seek_flags,dead_track_check_step2
 
 dead_track_check_step1:
-                brclr   2,drive_state,dead_2A4D
+                brclr   2,drive_state,dead_track_range
                 lda     pos_tno
                 cmp     #$AA
                 beq     dead_track_check_step3
@@ -4938,7 +5016,7 @@ dead_track_check_step1:
                 bne     dead_track_check_step2
                 lda     pos_tno
                 bne     dead_track_check_step2
-                bra     dead_2A4D
+                bra     dead_track_range
 
 dead_track_check_step2:
                 lda     pos_tno
@@ -4967,23 +5045,30 @@ set_track_range_step:
                 jsr     track_seek_setup
                 rts
 
-dead_2A4D:
-                brclr   0,audio_flags,dead_2A4D_step3
+;==========================================================================
+;  Dead:  the range setter itself
+;  ------------------------------
+;  Compares $01C6 against servo_flags, and either reuses $01C6 or runs the
+;  current value through $42D5 before falling into the live set_track_range;
+;  the other path bcd_incs $01F9.  Unreachable - see dead_track_next.
+;==========================================================================
+dead_track_range:
+                brclr   0,audio_flags,dead_track_range_step3
                 lda     toc_first_track
                 cmp     subq_tno
-                bne     dead_2A4D_step1
+                bne     dead_track_range_step1
                 lda     toc_first_track
-                bra     dead_2A4D_step2
+                bra     dead_track_range_step2
 
-dead_2A4D_step1:
+dead_track_range_step1:
                 lda     subq_tno
-                jsr     dead_4381
+                jsr     dead_bcd_dec
 
-dead_2A4D_step2:
+dead_track_range_step2:
                 clrx
                 bra     set_track_range
 
-dead_2A4D_step3:
+dead_track_range_step3:
                 lda     track_lo
                 jsr     bcd_inc
                 sta     track_lo
@@ -7977,35 +8062,48 @@ cmd_readtoc_loop2:
 cmd_readtoc_step5:
                 bra     cmd_readtoc_loop2
 
-dead_3970:
+;==========================================================================
+;  Unreachable: a test command that dumps servo registers
+;  ------------------------------------------------------
+;  Requires the top nibble of $01E0 to be $50 and answers error $06 if not.
+;  Then it reads decoder register $11, and while bit 4 of the result is set,
+;  reads register $12 repeatedly into the readback buffer, counting up in $8B.
+;  Afterwards it takes the low nibble of $01E0, multiplies it by three, and
+;  uses it to index a jump table.
+;
+;  Present in six images - sc430916, 924, 925, 934, 938 and the ones that
+;  share their layout - and unreachable in all of them: the test dispatcher
+;  that would have called it no longer has an entry for it.
+;==========================================================================
+dead_test_servo_dump:
                 lda     cmd_code
                 and     #$F0
                 cmp     #$50
-                beq     dead_3970_step1
+                beq     dead_test_servo_dump_step1
 
-dead_3970_loop1:
+dead_test_servo_dump_loop1:
                 lda     #$06
                 jmp     send_error
 
-dead_3970_step1:
+dead_test_servo_dump_step1:
                 clra
                 sta     arg_b0
 
-dead_3970_loop2:
+dead_test_servo_dump_loop2:
                 ldx     #$11
                 stx     PORTE
                 jsr     dec_read
                 sta     dec_reg11
-                brclr   4,dec_reg11,dead_3970_step2
+                brclr   4,dec_reg11,dead_test_servo_dump_step2
                 ldx     #$12
                 stx     PORTE
                 jsr     dec_read
                 ldx     arg_b0
                 sta     unlock_buf,x
                 inc     arg_b0
-                bra     dead_3970_loop2
+                bra     dead_test_servo_dump_loop2
 
-dead_3970_step2:
+dead_test_servo_dump_step2:
                 lda     cmd_code
                 and     #$0F
                 sta     servo_arg0
@@ -8013,8 +8111,8 @@ dead_3970_step2:
                 add     servo_arg0
                 tax
                 jsr     tbl_cmd_5x,x
-                jsr     dead_3B0B
-                bra     dead_3970_loop1
+                jsr     dead_clear_readback
+                bra     dead_test_servo_dump_loop1
 
 ;--- dispatch table, 8 entries ---------------------------------------
 tbl_cmd_5x:
@@ -8379,15 +8477,22 @@ unlock_clear:
                 sta     unlock_flags
                 rts
 
-; 1 caller(s)
-dead_3B0B:
+;==========================================================================
+;  Unreachable: clear the sixteen readback bytes
+;  ---------------------------------------------
+;  `sta $0230,X` down from $0F, then once more at the base, so all sixteen
+;  bytes are cleared - the loop alone would miss index 0, which is why the
+;  extra store is there.  In sc430925 the same block clears $023D instead,
+;  that image having moved the buffer.
+;==========================================================================
+dead_clear_readback:
                 clra
                 ldx     #$0F
 
-dead_3B0B_loop:
+dead_clear_readback_loop:
                 sta     unlock_buf,x
                 decx
-                bne     dead_3B0B_loop
+                bne     dead_clear_readback_loop
                 sta     unlock_buf
                 rts
 
@@ -9709,14 +9814,37 @@ spi_read_bitbang_step2:
                 lda     servo_arg0
                 rts
 
+;==========================================================================
+;  Dead:  three named delays
+;  -------------------------
+;  Three two-instruction entries - ldx #$01, ldx #$06, ldx #$FF - each
+;  branching into wait_ticks.  Named constants for one tick, six ticks and
+;  255, which the live callers set up themselves instead.  All three
+;  unreachable.
+;==========================================================================
 dead_wait1:
                 ldx     #$01
                 bra     wait_ticks
 
+;==========================================================================
+;  Unreachable: wait six ticks
+;  ---------------------------
+;  `ldx #$06` and a branch into wait_ticks.  One of three fixed-argument
+;  entries sitting in a row - 1, 6 and 255 ticks - of which only the middle
+;  one and wait_255 are dead here; wait_255 is live in six other images.
+;==========================================================================
 dead_wait6:
                 ldx     #$06
                 bra     wait_ticks
 
+;==========================================================================
+;  Unreachable: wait 255 ticks
+;  ---------------------------
+;  `ldx #$FF` into wait_ticks, the longest of the three fixed waits.  Dead in
+;  this image and live in 424684, sc430916, sc430920, sc430924, sc430943 and
+;  sc430944, which is as clear a case as the ROM offers that deadness belongs
+;  to an image and not to a routine.
+;==========================================================================
 dead_wait255:
                 ldx     #$FF
                 bra     wait_ticks
@@ -10329,8 +10457,14 @@ bcd_inc:
                 jsr     bcd_adjust
                 rts
 
-; 1 caller(s)
-dead_4381:
+;==========================================================================
+;  Unreachable: subtract one in BCD
+;  --------------------------------
+;  `ldx #$01` into bcd_sub - a decrement that keeps the result a valid packed
+;  BCD pair, which a plain `deca` would not: $10 would become $0F rather than
+;  $09.  Live code calls bcd_sub directly with the amount it wants.
+;==========================================================================
+dead_bcd_dec:
                 ldx     #$01
                 jsr     bcd_sub
                 rts
@@ -10490,6 +10624,17 @@ last_track:
 last_track_ret:
                 rts
 
+;==========================================================================
+;  Dead:  three position accessors
+;  -------------------------------
+;  dead_end_pos returns either $01FA or $0212 depending on subq_flags bit 5;
+;  dead_end_track does the same for $01F9 and $0211 and jumps to last_track if
+;  the value is $AA; dead_sens_delay is a twelve-iteration software delay
+;  followed by a SENS read into the carry.
+;
+;  The live code reads these pairs at each site rather than through an
+;  accessor.  All three unreachable.
+;==========================================================================
 dead_end_pos:
                 lda     track_hi
                 brset   5,drive_state,dead_end_pos_ret
@@ -10501,6 +10646,14 @@ dead_end_pos_ret:
                 db      $11,$A1,$AA,$26,$03,$CC,$43,$FD
                 db      $81
 
+;==========================================================================
+;  Unreachable: a short delay that reports SENS
+;  --------------------------------------------
+;  Counts twelve down to zero, then samples PORTB bit 7 and returns the answer
+;  in the carry - clear for low, set for high.  Returning a condition in the
+;  carry rather than in A is how most of this firmware's predicates work, so
+;  the caller would have branched on it directly.
+;==========================================================================
 dead_sens_delay:
                 lda     #$0C
 
@@ -12369,7 +12522,14 @@ porta_bus_cmd_30:
                 clr     servo_arg1
                 jmp     porta_bus_write
 
-dead_4CCE:
+;==========================================================================
+;  Unreachable: split a byte into nibbles, and put it back together
+;  ----------------------------------------------------------------
+;  Two routines sharing a span.  The first puts the low nibble in $8F and the
+;  high one in $8E; the second reassembles them.  Live code does the same work
+;  inline wherever it needs it.
+;==========================================================================
+dead_nibble_split:
                 tax
                 and     #$0F
                 sta     arg_index

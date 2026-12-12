@@ -13,7 +13,8 @@ share one monitor module per generation and one register header.
   266 declared-dead ranges checked — all still unreachable
 
   4260 routines, 4260 named (100%), 4260 commented (100%)
-  4751 block comments
+  266 dead blocks,  266 named (100%),  266 commented (100%)
+  5004 block comments
   0 generated labels left anywhere in the tree
 ```
 
@@ -47,7 +48,8 @@ src/<image>/
   symbols.txt         generated: ported names plus the passes below
   notes.txt           generated: ported commentary
   extra.txt           hand-written names for this image alone, applied last
-  deadcode.txt        verified-unreachable ranges, disassembled anyway
+  deadcode.txt        generated: verified-unreachable ranges, which are
+                        disassembled rather than dumped as bytes
 docs/                 the register maps, command table, state machines, and
                         the CXD2545 / CXD1199AQ datasheets the work rests on
 tools/                the analysis and emission pipeline
@@ -63,6 +65,8 @@ build. The hand-written inputs are:
   fingerprint, so it reaches every image containing that routine
 - `src/shared_notes.txt` — a block comment keyed by routine *name*, so it
   follows the name wherever it lands
+- `src/shared_dead.txt` — a name for a dead block the reference does not
+  have, keyed by its contents
 - `src/<image>/extra.txt` — names for one image only: data labels, RAM
   variables, and anything the matcher gets wrong
 

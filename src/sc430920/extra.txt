@@ -52,3 +52,6 @@
 01EC  start_tries2
 020F  audio_move_save
 0078  kick_delay
+
+# dead_track_end's tail, called from its own body.
+2855  dead_track_end_tail

@@ -22,3 +22,7 @@
 # routine from the reference's, which is exactly what its safety check
 # treats as a bad pairing.  docs/region.md has the slot-by-slot comparison.
 4BF5  tbl_auth_state
+
+# The second half of dead_servo_start: the two-budget SENS wait,
+# reached by a jsr from the first half.
+281A  dead_servo_sens_wait

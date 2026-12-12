@@ -37,6 +37,12 @@ ap.add_argument('--to-symbols', required=True)
 ap.add_argument('--notes', required=True)
 ap.add_argument('--image', help='target .bin: validates re-keyed trailing '
                                'comments land on a real instruction')
+ap.add_argument('--from-dead', help="the reference's deadcode.txt, so its "
+                                    'dead-block commentary can be re-keyed '
+                                    'by name like everything else')
+ap.add_argument('--dead', help="the target's deadcode.txt: its block names "
+                               'are added to the name table, so a shared '
+                               'note can be keyed to a dead block too')
 ap.add_argument('--shared', default='src/shared_notes.txt',
                 help='blocks keyed by @name rather than @address, for routines '
                      'the reference does not have')
@@ -48,6 +54,21 @@ if a.image:
     _m, _o, code = match.profile(a.image)
 
 src, dst = load(a.from_symbols), load(a.to_symbols)
+# Dead blocks are listed in deadcode.txt rather than symbols.txt, so without
+# this they have names that no note can be attached to.
+def merge_dead(table, path):
+    if not path or not os.path.exists(path):
+        return
+    for raw in open(path):
+        raw = raw.split('#')[0].strip()
+        if raw:
+            rng, _, nm = raw.partition(' ')
+            if nm.strip() and '-' in rng:
+                table.setdefault(int(rng.split('-')[0], 16), nm.strip())
+
+
+merge_dead(dst, a.dead)
+merge_dead(src, a.from_dead)
 srcname = {v: k for k, v in src.items()}
 dstname = {v: k for k, v in dst.items()}
 srcents, dstents = sorted(src), sorted(dst)

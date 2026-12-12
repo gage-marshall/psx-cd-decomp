@@ -9,16 +9,16 @@
 # blocks it found unreachable are listed.
 1106-112D  dead_clear_ram
 18E9-18ED  dead_pos_load
-1C3D-1C60  dead_1C3D
-1D11-1D16  dead_1D11
-2270-228D  dead_2270
+1C3D-1C60  dead_divide
+1D11-1D16  dead_track_table
+2270-228D  dead_mode_setup
 26A1-26CA  dead_track_check
-26E3-2703  dead_26E3
+26E3-2703  dead_track_range
 3A60-3A63  dead_wait1
 3A64-3A67  dead_wait6
 3A68-3A6B  dead_wait255
-3C86-3C8B  dead_3C86
+3C86-3C8B  dead_bcd_dec
 3CA4-3CE7  bin_to_bcd
 3D0B-3D14  dead_end_pos
 3D26-3D31  dead_sens_delay
-4098-40B5  dead_4098
+4098-40B5  dead_nibble_split

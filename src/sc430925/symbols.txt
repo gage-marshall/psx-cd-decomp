@@ -598,3 +598,7 @@
 # characters arriving from the disc that the stored strings are checked
 # against.
 023D  unlock_buf
+
+# The second half of dead_servo_start: the two-budget SENS wait,
+# reached by a jsr from the first half.
+289A  dead_servo_sens_wait

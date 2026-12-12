@@ -3651,3 +3651,50 @@
  It sits immediately after str_region's "...of America", which is what hid
  it: the block reads as a continuation of the string table unless you notice
  that auth_compare's index stops at $04 and so never reaches this far.
+
+@36A2
+ Unreachable: set the whole PORTA direction register to inputs
+ -------------------------------------------------------------
+ The counterpart of dead_porta_dir6: interrupts off, bank the direction
+ register in with $3E bit 0, write $00 so every PORTA pin is an input, bank
+ back, interrupts on.  The pair turned the data bus around for the PORTA
+ serial bus master, which had four callers up to sc430924, one in sc430925,
+ and none from sc430929 on - though the code stayed in the ROM for two more
+ revisions after the last call to it went.
+
+@4082
+ Unreachable: wait six ticks
+ ---------------------------
+ `ldx #$06` and a branch into wait_ticks.  One of three fixed-argument
+ entries sitting in a row - 1, 6 and 255 ticks - of which only the middle
+ one and wait_255 are dead here; wait_255 is live in six other images.
+
+@4086
+ Unreachable: wait 255 ticks
+ ---------------------------
+ `ldx #$FF` into wait_ticks, the longest of the three fixed waits.  Dead in
+ this image and live in 424684, sc430916, sc430920, sc430924, sc430943 and
+ sc430944, which is as clear a case as the ROM offers that deadness belongs
+ to an image and not to a routine.
+
+@42D5
+ Unreachable: subtract one in BCD
+ --------------------------------
+ `ldx #$01` into bcd_sub - a decrement that keeps the result a valid packed
+ BCD pair, which a plain `deca` would not: $10 would become $0F rather than
+ $09.  Live code calls bcd_sub directly with the amount it wants.
+
+@4364
+ Unreachable: stop at the last track
+ -----------------------------------
+ Loads the track counter, and if $6D bit 5 is clear and $0211 holds $AA,
+ jumps to the end-of-disc handler.  $AA is a marker rather than a count, and
+ the only place it is tested.
+
+@4375
+ Unreachable: a short delay that reports SENS
+ --------------------------------------------
+ Counts twelve down to zero, then samples PORTB bit 7 and returns the answer
+ in the carry - clear for low, set for high.  Returning a condition in the
+ carry rather than in A is how most of this firmware's predicates work, so
+ the caller would have branched on it directly.
