@@ -1,0 +1,24 @@
+# Unreachable blocks that are nevertheless valid code.  Listing them here
+# makes emit.py disassemble them instead of dumping opaque bytes: an
+# understanding-driven tree should let you read every instruction in the
+# ROM, reachable or not.  Each was checked with tools/audit.py - no control
+# transfer in, no data operand, no indexed base within reach.
+111A-1141  dead_clear_ram
+1967-19A3  dead_seek_estimate
+23AC-23C9  dead_mode_setup
+27ED-281E  dead_servo_start
+281F-285C  dead_servo_wait
+297F-298F  dead_track_next
+2990-29B9  dead_track_check
+29D2-29F2  dead_track_range
+3697-36A1  dead_porta_dir6
+36A2-36AC  dead_porta_dir0
+407E-4081  dead_wait1
+4082-4085  dead_wait6
+4086-4089  dead_wait255
+42D5-42DA  dead_bcd_dec
+42F3-4336  bin_to_bcd
+435A-4363  dead_end_pos
+4364-4374  dead_end_track
+4375-4380  dead_sens_delay
+4D5C-4D6E  dead_dec_write

@@ -1,0 +1,2 @@
+; SCPH-9002 (PAL).  Addresses differ from sc430930, so names are per-image.
+4B8A  irq_ignore

@@ -1,0 +1,11 @@
+# Built ASL toolchain: 9 MB of platform-specific binaries, rebuilt by hand
+# from the Macroassembler-AS/asl-releases mirror.  See README.
+toolchain/
+
+# Flat images normalised from roms/*.s19 by tools/convert.py.  Derived, and
+# regenerated in one command, so they are not tracked.
+build/
+
+__pycache__/
+*.pyc
+.DS_Store

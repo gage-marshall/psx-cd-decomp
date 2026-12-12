@@ -1,0 +1,843 @@
+; Names established so far.  tools/emit.py reads this; anything not listed
+; keeps its generated sub_XXXX / loc_XXXX / ram_XX name.  Every name here is
+; justified in NOTES.md or docs/registers.md - if it is a guess, it is not
+; in this file.
+
+; --- reset and startup ----------------------------------------------------
+1000  reset
+10A1  init_timers          ; $10/$11, the 16-bit timer, the periodic tick
+10BA  init_port_dirs       ; banked DDR writes, then INTMASK/INTSTAT/SPI
+10DD  init_ports           ; port data registers
+10F2  clear_ram            ; $0040-$00BF, $0100-$01FF, $0200-$023F
+
+; --- the main loop's seven tasks -----------------------------------------
+11BE  task_servo_sens      ; servo commands gated on SENS (PORTB bit 2)
+1445  subq_read            ; 12 bytes of Sub Q over SPI -> subq
+1C5B  task_tick            ; deferred work, one pass per timer tick
+2ABA  task_decoder         ; decoder status poll and command handling
+49DA  dec_apply_6          ; the three deferred writers to decoder reg $17,
+4A8C  dec_apply_5          ;   one per request bit in flags_47; each waits
+4AB4  dec_apply_4          ;   for decoder reg $11 bits 0-2 to clear
+
+; --- CD-ROM decoder bus (CXD1815Q) ---------------------------------------
+3FC1  dec_read             ; XCS/XRD cycle, register selected by dec_addr
+3FCD  dec_write            ; XCS/XWR cycle, turns PORTA around via SYSCTL.0
+3FF1  dec_read_status      ; registers $01 and $11 -> dec_reg01, dec_reg11
+
+; --- servo serial bus (CXD2545Q) -----------------------------------------
+4233  servo_shift          ; shift 8 bits out, LSB first, on DATA/CLOK
+4225  servo_send           ; servo_shift then an XLAT pulse
+421D  servo_send16         ; two bytes: servo_arg0, A
+420F  servo_send24         ; three bytes: servo_arg1, servo_arg0, A
+
+; --- Sub Q / SPI ----------------------------------------------------------
+4052  spi_read_byte        ; one byte off the CXD2545 SQSO pin
+405D  spi_read_bitbang     ; same pins by hand, with the SPI disabled
+
+; --- interrupts -----------------------------------------------------------
+4B08  irq_ignore           ; a bare rti; six of the seven vectors come here
+4B09  irq_tick             ; the only live source
+4B4A  auth_dispatch        ; auth_state * 3 -> tbl_auth_state
+4B55  tbl_auth_state
+
+; --- helpers --------------------------------------------------------------
+4004  bcd_adjust
+
+; --- RAM ------------------------------------------------------------------
+; Sub Q frame, filled by subq_read.  80 bits of Q followed by the CXD2545's
+; 16-bit PCM peak/level reading - see docs/registers.md.
+0050  subq_ctladr
+0051  subq_tno
+0052  subq_index
+0053  subq_min
+0054  subq_sec
+0055  subq_frame
+0056  subq_zero
+0057  subq_amin
+0058  subq_asec
+0059  subq_aframe
+005A  subq_peak_hi
+005B  subq_peak_lo
+
+0088  servo_arg0           ; bytes staged for servo_send16 / servo_send24
+0089  servo_arg1
+008A  servo_tmp
+00B1  dec_reg01            ; cached decoder register $01
+00B5  dec_reg11            ; cached decoder register $11, bits 0-2 = busy
+
+; --- sector decode (see docs/decoder.md) ----------------------------------
+2BF1  sector_read_header   ; header from decoder reg $03, subheader from $04
+2FC0  bcd_valid            ; carry set = A is a valid BCD byte
+0080  hdr_min              ; sector header, four bytes from decoder reg $03
+0081  hdr_sec
+0082  hdr_frame
+0083  hdr_mode
+0084  subhdr_file          ; Mode 2 subheader, four bytes from decoder reg $04
+0085  subhdr_chan
+0086  subhdr_submode
+0087  subhdr_coding        ; AND $55 -> decoder reg $1B (XA audio config)
+00B0  dec_reg00
+00B2  dec_reg02
+
+; Eight bytes staged here, then pushed into decoder register $17.
+01F0  dec_out0
+01F1  dec_out1
+01F2  dec_out2
+01F3  dec_out3
+01F4  dec_out4
+01F5  dec_out5
+01F6  dec_out6
+01F7  dec_out7
+
+; --- servo: small command wrappers (see docs/servo.md) --------------------
+1142  sled_volt_9          ; the three set sled move voltage SM5-0 via the
+114C  sled_volt_7          ;   24-bit $37 command; $89 = $AA auto-gain bits
+1156  sled_volt_6          ;   is the same in all three
+115E  send_sled_volt       ; shared tail: A = $37, fall into servo_send24
+11B9  send_reg34           ; trampoline: 24-bit $34 (focus bias / TRVSC data)
+11C5  sled_home            ; crawl the sled inward to the limit switch
+
+; --- servo: mode and speed -----------------------------------------------
+3F04  set_mode_cdrom       ; servo $89 (CD-ROM bit set) + decoder setup
+3F45  set_mode_cdda        ; servo $81 (CD-ROM bit clear) + decoder setup
+228F  set_speed_single     ; servo $9B: DSPB=0, normal-speed playback
+2246  set_speed_double     ; servo $9F: DSPB=1, double-speed playback
+
+; --- servo: spindle (CLV mode, $EX) --------------------------------------
+235C  spindle_brake        ; $EA BRAKE, reverse rotation
+27AD  spindle_stop         ; $E0 STOP
+2790  spindle_kick_stop    ; $E8 KICK then $E0 STOP
+3408  spindle_mode         ; picks $E6 CLVA (normal play) or $EE CLVS (rough)
+1F47  spindle_start        ; auto-sequence off, then $E8 KICK
+
+; --- servo: focus and tracking -------------------------------------------
+1F6E  focus_search         ; $02 focus search voltage out
+1FA8  servo_on             ; tracking + sled servo on ($25), gain, auto-seq
+34C1  test_servo_raw       ; a Test sub-command, not a servo routine
+1A9A  seek_execute         ; traverse counter + auto-sequence jump, sled moves
+24D2  seek_settle          ; the long post-seek tracking/sled sequence
+
+; --- servo: auto gain ($38 carries the AGF/AGT bits; SENS -> AGOK) -------
+2020  autogain_step
+2082  autogain_step2
+2125  autogain_init
+2135  autogain_run
+2868  autogain_four
+21E8  avrg_read            ; $39 SERIAL DATA READ, then shift the value in
+20A4  disc_spinup          ; focus, spindle, sled and tracking bring-up
+
+; --- audio control ($AX; $A0 = no mute/att, $A1 = ATT, $A2 = Mute) ------
+1215  audio_gfs_check      ; sends $A0 to select GFS on SENS, then reads it
+29FF  audio_attenuate      ; $A1
+2304  set_mode_on_gfs
+2329  set_mode_on_gfs_x2
+2602  stuck_recovery_tick
+2654  audio_track_move
+28DB  play_from_first_track
+
+; --- BCD / MSF arithmetic -------------------------------------------------
+; A-[X] computed as ~(~A + [X]) so the carry comes out as a borrow, then
+; corrected by $60 across a decade.  BCD here is mod 100, so the MSF borrow
+; constants look odd but are exact: -$25 == +75 frames, -$40 == +60 seconds.
+401E  bcd_sub              ; A = A - [X], BCD, carry out = borrow
+4030  bcd_sbc              ; same with borrow in, for later digits
+4246  msf_sub              ; $88-$8A minus $8B-$8D -> $01FD-$01FF, min:sec:frame
+
+; --- flags ----------------------------------------------------------------
+4280  msf_add              ; $88-$8A plus $8B-$8D -> $01FD-$01FF
+42CE  bcd_inc              ; A = A + 1, BCD
+
+;===========================================================================
+;  Host command interface
+;---------------------------------------------------------------------------
+;  host_command_exec indexes two parallel 30-entry tables by (cmd_code - 1)
+;  times 3: tbl_cmd_check is called first and returns carry to reject the
+;  command, then tbl_cmd_handler is jumped to.
+;
+;  Thirty entries is exactly the PlayStation CD-ROM command set, $01 Getstat
+;  through $1E ReadTOC.  Commands $17 and $18, the two slots with no
+;  documented function, share a single handler - which is what fixes the
+;  numbering beyond doubt.  Names below follow the usual host-side ones.
+;===========================================================================
+2DB2  host_command_exec
+2E81  tbl_cmd_check
+2EDB  tbl_cmd_handler
+3AA0  cmd_complete         ; shared tail of most handlers
+
+; --- shared precondition checks (tbl_cmd_check entries) ------------------
+2F35  check_playing
+2F3F  check_playing_data
+2F4D  check_ready
+2F5F  check_session
+2F6F  check_reject         ; the two unused command slots
+2F71  check_shell
+2F74  check_always_ok
+
+; --- command handlers (tbl_cmd_handler entries) --------------------------
+2F76  cmd_getstat          ; $01
+2F7F  cmd_setloc           ; $02
+2FCE  cmd_play             ; $03
+3055  cmd_forward          ; $04
+3079  cmd_backward         ; $05
+309D  cmd_readn            ; $06
+30FA  cmd_motoron          ; $07
+311B  cmd_stop             ; $08
+3148  cmd_pause            ; $09
+3172  cmd_init             ; $0A
+31BD  cmd_mute             ; $0B
+31C3  audio_mute           ;   its worker, shared with the mute path
+31D4  cmd_demute           ; $0C
+31DA  audio_demute         ;   its worker
+31E4  cmd_setfilter        ; $0D
+31FA  cmd_setmode          ; $0E
+3202  cmd_getparam         ; $0F
+3294  cmd_getlocl          ; $10
+325F  cmd_getlocp          ; $11
+32BF  cmd_setsession       ; $12
+32F4  cmd_gettn            ; $13
+332D  cmd_gettd            ; $14
+33AE  cmd_seekl            ; $15
+3383  cmd_seekp            ; $16
+33DF  cmd_unused           ; $17 and $18 both
+33E0  cmd_test             ; $19
+3853  cmd_getid            ; $1A
+30AA  cmd_reads            ; $1B
+3873  cmd_reset            ; $1C
+3879  cmd_getq             ; $1D
+3896  cmd_readtoc          ; $1E
+
+; --- Test ($19) subcommands ----------------------------------------------
+34FF  test_dispatch        ; low nibble of the first parameter, 0-5
+351F  tbl_test_sub
+3519  tbl_test_sub2
+3531  test_sub0
+356B  test_status          ; packs PORTB bits 2 and 3 into a status byte
+3596  test_sub2
+35AC  test_sub3
+35C2  test_sub4
+35D8  test_sub5
+
+; --- command block --------------------------------------------------------
+01E0  cmd_code             ; 1-30, indexes both dispatch tables
+01E1  cmd_param0
+01E2  cmd_param1
+01E3  cmd_param2
+006D  drive_state
+
+; --- command dispatch tables and data ------------------------------------
+2E45  tbl_cmd_operation    ; -> pending_op; which long-running drive
+                           ;   operation the command starts (0 = none)
+2E63  tbl_cmd_argcount     ; expected parameter count; agrees with the
+                           ;   documented host command set in all 30 slots
+3AE6  send_error           ; A = error code, push it back to the host
+38F8  cmd_extended         ; command $00, $17, $18 or >= $1F lands here;
+                           ;   $5X is handled, anything else is error $06
+3938  tbl_cmd_5x           ; eight handlers for commands $50-$57
+3A93  ext_reply_tail
+020C  pending_op
+
+; --- decoder registers used by the host interface ------------------------
+; reg $11 bits 0-2 = busy, bit 4 = a parameter byte is waiting
+; reg $12 = parameter byte FIFO
+; reg $13 = command byte
+0230  ext_param_buf        ; cmd_extended stages its parameters here
+
+; --- servo start-up sequence ---------------------------------------------
+; servo_seq_tick runs one step of an 18-step timed sequence per tick.
+; seq_timer counts down inside a step: every tick runs the step's entry in
+; tbl_seq_run, and the tick on which it reaches zero runs tbl_seq_done
+; instead.  The steps spin the disc up: spindle kick, focus search, servo
+; on, auto gain, then speed and audio setup.
+1E70  servo_seq_tick
+1E89  tbl_seq_done
+1EBF  seq_run_dispatch
+1EC3  tbl_seq_run
+006C  seq_step
+0061  seq_timer
+
+;===========================================================================
+;  Host status byte
+;---------------------------------------------------------------------------
+;  status is the first byte of almost every response.  Its layout is the
+;  documented host-side one, which several things here confirm:
+;  cmd_complete and send_error both mask it with $F2, clearing exactly bits
+;  0, 2 and 3 (error, seek error, ID error); cmd_getstat clears bit 4 from
+;  the lid switch on PORTB bit 3; and resp_push_status_err picks its second
+;  byte from three error bytes selected by bits 3, 2 and 0.
+;
+;      bit 0  error          bit 4  shell open
+;      bit 1  motor on       bit 5  reading
+;      bit 2  seek error     bit 6  seeking
+;      bit 3  ID error       bit 7  playing
+;===========================================================================
+00BC  status
+00BD  err_id               ; the byte sent with an ID error
+00BE  err_seek             ;   ... with a seek error
+00BF  err_code             ;   ... with a plain error; set from tbl_error_code
+3B21  tbl_error_code
+
+; --- response machinery ---------------------------------------------------
+3AD8  resp_fifo_clear      ; strobes bit 5 of decoder reg $0A; every handler
+                           ;   that returns data calls it first
+4A8C  resp_push_status     ; the three deferred pushers from the main loop:
+4AB4  resp_push_status_err ;   each waits for decoder reg $11 bits 0-2 to
+49DA  resp_push_status_x   ;   clear, then writes status (+ a second byte)
+3ABB  resp_tail_a
+3ACA  resp_tail_b
+3B29  resp_error_extra
+
+; --- misc helpers ---------------------------------------------------------
+408A  wait_ticks           ; block for X timer ticks via tick_flag
+4117  dec_ctrl_set20       ; set bit 5 of the decoder reg $07 shadow and
+                           ;   write it; called when a drive op starts
+00B7  dec_ctrl             ; shadow of decoder register $07; bit 4 = CD-DA
+                           ;   mode, bit 5 set by dec_ctrl_set20
+00BA  dec_ctrl0A           ; shadow of decoder register $0A
+004B  tick_flag            ; bit 7 set by irq_tick, consumed by task_tick
+
+;===========================================================================
+;  Disc region authentication
+;---------------------------------------------------------------------------
+;  An eight-state machine driven straight from the timer interrupt, because
+;  it has to sample a serial line on a fixed cadence.  PORTB bit 1 carries
+;  a 9-bit asynchronous stream from the RF path - one start bit then eight
+;  data bits, inverted - and the machine reads four bytes and compares them
+;  against str_region.
+;
+;  In this image str_region is "SCEA", the NTSC:U/C string, which is right
+;  for an SCPH-5501.  It is the first four bytes of the plaintext
+;  "SCEACopyright (C) Sony Computer Entertainment of America", so the same
+;  bytes serve as both the comparison target and part of the message - and
+;  that is why the plaintext disappears from SC430938 onward, where this
+;  was reworked.
+;===========================================================================
+4B6D  auth_reset           ; state 0: clear the counters, go to state 1
+4B7A  auth_wait_idle       ; state 1: wait for the line to settle, 64 ticks
+4B9C  auth_wait_start      ; state 2: edge-detect the start bit
+4BBA  auth_shift_in        ; state 3: sample every 4th tick, 9 bits via ror
+4BDF  auth_compare         ; state 4: invert, store, compare one byte
+4C13  auth_gap             ; state 5: four ticks between bytes
+4C2C  auth_next_byte       ; state 6: wait for the next start bit
+4C51  auth_done            ; state 7: matched all four
+4C9E  str_region           ; "SCEA" - and the copyright text that follows
+
+0044  auth_flags           ; see docs/state.md           ; bit 1 machine enabled, bit 2 result reported,
+                           ;   bit 4 retry armed, bit 5 edge latch
+01D0  auth_rx              ; the four bytes received
+01D4  auth_shift           ; byte being shifted in, MSB-first into bit 7
+01D5  auth_state           ; 0-7, indexes tbl_auth_state
+01D6  auth_timer           ; ticks elapsed within the current state
+01D7  auth_index           ; which of the four bytes is being matched
+01D8  auth_attempts
+01D9  auth_matches
+
+; --- seek target and position --------------------------------------------
+1163  servo_init_coeffs    ; the whole CXD2545 coefficient set, at reset
+1281  target_plus2         ; loc_msf + 2 frames -> read_msf
+123D  lead_in_check
+1261  track_pos_update
+01ED  loc_min              ; the Setloc target, validated by cmd_setloc
+01EE  loc_sec
+01EF  loc_frame
+005D  read_min             ; loc_msf advanced by two frames
+005E  read_sec
+005F  read_frame
+0217  pos_min              ; current position, maintained from Sub Q
+0218  pos_sec
+0219  pos_frame
+
+; --- BCD / MSF helpers (continued) ---------------------------------------
+42DB  bcd_to_bin           ; A = (A>>4)*10 + (A&$0F), X preserved via $01FC
+4337  msf_cmp              ; compare $88-$8A with $8B-$8D
+4348  first_track          ; $01, or $01C6 once the TOC has been read
+4351  last_track           ; $99, or $01C7 once the TOC has been read
+01C6  toc_first_track
+01C7  toc_last_track
+01FB  bcd_tmp
+01FC  bcd_savex
+
+; --- Sub Q decoding and the TOC ------------------------------------------
+; subq_ctladr holds CONTROL in the high nibble and ADR in the low one.  ADR
+; 1 is a position frame, ADR 5 appears in the lead-in; track number $AA is
+; the lead-out.  subq_save copies the frame aside so later passes see a
+; stable snapshot.
+139D  subq_save            ; $50-$59 -> pos_ctladr..pos_frame
+13A8  subq_leadout
+1604  subq_decode
+1722  subq_phase_reset
+1729  subq_phase_clear
+1737  toc_read             ; build the TOC from lead-in Q frames
+15A6  pos_build             ; status, track, index, then an MSF
+15D5  pos_build_settled
+19A4  track_time_calc
+19C7  track_bound_cmp
+19D3  set_bound_flag
+19E0  msf_to_sectors       ; via bcd_to_bin and a 16-bit accumulator
+1A34  accum_add
+0210  pos_ctladr           ; the saved Sub Q frame
+0211  pos_tno
+0212  pos_index
+0213  pos_tmin
+0214  pos_tsec
+0215  pos_tframe
+0216  pos_zero
+007B  sector_hi            ; 16-bit sector accumulator
+007C  sector_lo
+020D  subq_phase
+020E  subq_phase2
+
+; --- start-up sequence steps ---------------------------------------------
+; Named for their slot in tbl_seq_run / tbl_seq_done.  seq_step is 1-based,
+; so step 1 is index 0 in both tables.
+1F26  seq_step1_run
+1F2F  seq_step1_done       ; step 3 shares it
+1F7D  seq_step5_done
+1F89  seq_abort
+1F9D  seq_step6_done
+1FA6  seq_step7_done
+21B8  seq_step9_done
+2350  seq_step16
+2365  seq_step17_done
+2379  seq_step18_done
+
+; --- periodic tasks run by task_tick -------------------------------------
+1CBD  timer_task_5C
+1CE4  timer_task_0229
+1CF7  timer_task_64
+1D0F  lid_task             ; watches the lid switch on PORTB bit 3
+1D82  drive_start          ; drive_state = 2 and spin up
+1DA9  seq_watchdog
+1DF8  speed_task
+21BB  cdda_setup
+
+; --- response buffer at $0200 --------------------------------------------
+1E5D  resp_push_block      ; 11 bytes of resp_buf -> decoder reg $17
+0200  resp_buf
+
+; --- arithmetic and lookup ------------------------------------------------
+1C32  divide               ; 16 shift/subtract rounds over $88-$8B
+1A42  seek_time_lookup     ; tbl_seek_time[X], or $1E when X >= $47
+1A4D  tbl_seek_time
+
+; --- the rest of task_tick's callees -------------------------------------
+; Most of these are one-shot countdowns: a byte is decremented once per
+; pass and something happens when it reaches zero.  Named for the byte each
+; one owns, since that is the only thing that distinguishes them.
+2395  timer_task_72
+2718  timer_task_75
+2772  timer_task_76
+2785  timer_task_66
+285D  timer_task_77
+28C0  timer_task_010E
+27BB  timer_task_010F
+23CA  seq_step_watch
+243B  focus_ok_check       ; servo $50 selects FOK on SENS, then reads it
+24AF  retry_count
+25F2  peak_level_task      ; drives the $20/$81 SQSO peak-level readback
+270B  sled_volt_0
+2761  drive_restart
+28CF  audio_state_check
+2915  audio_apply
+2942  audio_stop
+009D  retry_counter
+
+;===========================================================================
+;  drive_state values
+;---------------------------------------------------------------------------
+;  Compared against these constants all over the command handlers.  $14 is
+;  the one tested most - the handlers for MotorOn, Stop, Pause and ReadTOC
+;  all branch on it - and $01 is the state they refuse to act from.
+;      $01  idle / stopped        $14  playing or reading
+;      $02  starting up           $20  seeking
+;      $04  ready
+;===========================================================================
+
+; --- sector handling -----------------------------------------------------
+2B58  dec_status_07        ; read decoder reg $07, mask it, write reg $0B
+2BA8  dec_filter_set       ; decoder regs $04 and $05
+2BC6  mode_from_ctladr     ; CONTROL bit 6 clear means an audio track
+2BCD  ret_nop1             ; two bare rts used as table filler
+2BCE  ret_nop2
+2BCF  sector_gate
+2CC8  sector_mode_check    ; picks apart dec_reg00
+2CED  sector_msf_check
+2D32  sector_msf_check2
+2D85  sector_header_save   ; hdr_min..hdr_mode -> last_min..last_mode
+0220  last_min             ; the most recent sector header
+0221  last_sec
+0222  last_frame
+0223  last_mode
+00B0  dec_reg00
+00B3  dec_reg07
+004D  track_min            ; last_msf copied aside per track
+004E  track_sec
+004F  track_frame
+3403  send_error_04        ; invalid parameter
+
+;===========================================================================
+;  Commands $50-$57
+;---------------------------------------------------------------------------
+;  cmd_extended routes anything with a high nibble of $5 through
+;  tbl_cmd_5x.  Five of the eight handlers check that the parameter bytes
+;  the host sent match a fragment of the plaintext at str_licensed, and
+;  each one requires an exact length.  Those lengths settle what this is:
+;
+;      $51   11 bytes   "Licensed by"
+;      $52    4 bytes   "Sony"
+;      $53    8 bytes   "Computer"
+;      $54   13 bytes   "Entertainment"
+;      $55   10 bytes   "of America"
+;
+;  $50 starts the sequence, $56 commits it if bit 5 of unlock_flags is set,
+;  and $57 clears it.  Progress is kept in unlock_flags alone.
+;===========================================================================
+39C7  unlock_begin         ; $50
+39CE  unlock_licensed_by   ; $51
+39EB  unlock_sony          ; $52
+3A0B  unlock_computer      ; $53
+3A2E  unlock_entertainment ; $54
+3A54  unlock_of_area       ; $55
+3A7D  unlock_commit        ; $56
+3A8F  unlock_clear         ; $57
+009F  unlock_flags
+3950  str_licensed         ; "Licensed by" "Sony" "Computer"
+395B  str_sony             ;   "Entertainment" "of America", run together
+395F  str_computer         ;   with no separators - each handler knows its
+3967  str_entertainment    ;   own offset and length
+3974  str_of_area
+3980  str_note_america     ; dead text; see the block comment        ; ";for North America area", and the other
+                           ;   region notes that follow it
+008B  arg_b0               ; also the host parameter count; see notes
+
+; --- Test ($19) subcommand families, reached through tbl_340A ------------
+340A  tbl_test_family
+360D  test_family_bad
+3610  test_family_5x       ; first parameter $50, $51, ...
+36AD  test_family_6x
+36EB  test_family_7x
+3837  test_family_8x
+3B0B  send_error_seek      ; like send_error, but reports through err_seek
+
+;===========================================================================
+;  Host interrupt types
+;---------------------------------------------------------------------------
+;  Five entry points, each setting a different three-bit code in
+;  host_int_code, share one tail that writes it to decoder register $16.
+;  The codes are 1 to 5, and which routine uses which settles what they are:
+;  cmd_complete raises 3 and send_error raises 5, matching the documented
+;  host-side response types exactly.
+;
+;      1  data ready        4  data end
+;      2  command complete  5  error
+;      3  acknowledge
+;===========================================================================
+3F86  host_int1
+3F8F  host_int2
+3F98  host_int3
+3FA1  host_int4
+3FAA  host_int5
+3FB3  host_int_raise       ; host_int_code AND $07 -> decoder reg $16
+00B9  host_int_code
+
+; --- servo configuration helpers -----------------------------------------
+4095  autoseq_wait         ; servo $40, then poll
+40A4  servo_cfg_a
+40C0  servo_cfg_b
+40D0  clv_config           ; servo $D7 CLV control, $C6 spindle coefficient
+40DC  spindle_off          ; servo $E0 STOP; 8 callers
+40E1  servo_all_off        ; focus off and tracking/sled off
+40EF  autogain_setup_a
+4100  autogain_setup_b
+3B3C  warm_reset           ; spindle off, then jump to reset
+3B42  seek_start_check
+3B80  error_recovery
+3C91  seek_progress
+3D28  sector_seek_cmp1
+3D79  sector_seek_cmp2
+3DD7  seek_retry           ; drive_state = $20
+3E24  level_calc
+3EA8  dec_wait_ready       ; spin until decoder reg $11 bits 0-2 clear
+3EF6  dec_restart
+006B  recovery_code
+
+; --- track table and seek bookkeeping ------------------------------------
+41FD  toc_index            ; BCD track number -> (n-1)*2, a toc_table offset
+41E7  toc_entry_get        ; fetch one two-byte toc_table entry
+4381  track_valid          ; range-check a track against first/last_track
+4128  dec_ctrl_update
+413B  track_seek_setup
+4180  drive_state_0C
+418C  tracking_monitor     ; servo $BB traverse counter
+41B2  drive_reset_state
+4204  clv_mode_pick        ; $E6 CLVA normally, $EE CLVS while unlocked
+4399  send_seek_error_04
+439E  jump_calc
+43B9  jump_calc_fwd
+442A  jump_calc_back
+449B  sled_step
+44EB  sled_step_fwd        ; $01CF plus 6 or 12
+4512  sled_step_back       ; $01CF minus 6 or 12
+454B  sled_limit_check
+0100  toc_table            ; two bytes per track, indexed by toc_index
+01CF  sled_pos
+007A  seek_tmp
+007D  seek_dist_min        ; the MSF distance left to seek, from msf_sub
+
+; --- sled position tracking ----------------------------------------------
+4555  sled_limit_fwd
+455F  sled_clamp_low
+456B  sled_clamp_high
+4595  sled_pos_scale       ; 16-bit sled_pos_hi:sled_pos shifted into $88-$89
+4631  sled_pos_zero
+463C  sled_pos_preset
+01CE  sled_pos_hi
+
+; --- servo table resets --------------------------------------------------
+45BB  focus_bias_off       ; servo 24-bit $3A with FBON clear
+45C5  gain_restore_trvsc
+45CC  servo_state_reset
+45F6  gain_restore_focus
+4625  trvsc_clear
+
+; --- SQSO peak/level readback --------------------------------------------
+; The $20/$81 command switches SQSO from Sub Q to the CXD2545's PCM peak
+; and level output, so the value has to be clocked in by hand with the SPI
+; disabled - see spi_read_bitbang.
+4657  peak_level_read
+0102  peak_value
+0103  peak_field_a
+0104  peak_field_b
+
+; --- track table arithmetic ----------------------------------------------
+; toc_entry_get is reached from cmd_gettd and toc_read, which is what makes
+; toc_table a track table rather than scratch.  entry_scale borrows its
+; first bytes for divide and puts them back.
+46C3  entry_scale
+4731  entry_offset
+4746  signed_add           ; bit 7 of $89 is the sign
+477A  signed_sub
+0105  entry_index
+0110  entry_tbl_pos
+0130  entry_tbl_neg
+
+; --- BCD nibble correction (uses the half-carry flag) --------------------
+; bhcc/bhcs test the half-carry the core sets from bit 3, which is exactly
+; what a decimal adjust needs: add or subtract 6 when a nibble overflowed.
+4012  bcd_adj_add
+402B  bcd_adj_sub
+403D  bcd_adj_sbc
+
+; --- state and bookkeeping -----------------------------------------------
+2959  playback_reset
+2974  set_state_starting   ; drive_state = $02
+2978  status_clear_active  ; clear the read, seek and play bits of status
+29BA  set_track_range
+29F3  leadout_check        ; pos_tno $AA
+2A28  dec_init             ; writes nearly every decoder register
+4042  toc_table_clear      ; fill toc_table with $FF
+49CB  op_complete          ; if A matches pending_op, clear it and ask for
+                           ;   a status response
+4A89  req_resp_status      ; set the resp_push_status request bit
+4A32  resp_build_id        ; status, $91, $92, then the four auth_rx bytes
+4B03  delay_acc              ; nop/deca busy-wait, A passes the count
+4B2A  auth_init            ; clear every byte of the authentication state
+4B47  auth_disable
+
+; --- calibration results at $0231-$0237 ----------------------------------
+; Seven signed bytes - bit 7 is the sign, bits 0-6 the magnitude - produced
+; by the auto-gain and traverse measurements and consumed here.
+47AA  cal_mean_45       
+4803  cal_mean_45_scaled
+487F  cal_mean_23       
+48D8  cal_magnitude
+48EE  cal_scan_b
+4920  cal_scan_a
+4952  cal_sled_apply
+0231  cal_0
+0232  cal_1
+0233  cal_2
+0234  cal_3
+0235  cal_4
+0236  cal_5
+0237  cal_6
+
+; --- AVRG register readback ----------------------------------------------
+; Register $39 is SERIAL DATA READ: it selects one of the CXD2545's
+; internal averaging registers, whose value is then clocked out of SENS.
+498E  servo_misc_init      ; 24-bit $3F, the "others" register
+499B  servo_variant_cfg    ; picks coefficients from PORTB bits 0 and 6
+4CF0  avrg_select
+4CFC  avrg_decode
+4D30  sens_read_8          ; X = 7, fall into sens_read_byte
+4D32  sens_read_byte       ; shift 8 bits off SENS, clocked by PORTC bit 5
+4D41  aux_write            ; drive PORTA and strobe PORTE bit 7 - a second
+                           ;   device on the shared data bus, not the
+                           ;   decoder, which uses PORTD
+4D5C  dead_dec_write            ; unreachable; see notes
+0091  id_byte0
+0092  id_byte1
+
+; --- disc and request flags ----------------------------------------------
+0090  disc_flags           ; bit 0 = something to read from, bit 7 = the
+                           ;   disc did not authenticate.  cmd_readn and
+                           ;   cmd_reads skip the bit 7 test when bit 7 of
+                           ;   unlock_flags is set.
+0047  req_flags            ; requests for the deferred response pushers;
+                           ;   bit 2 distinguishes ReadS from ReadN
+
+;===========================================================================
+;  Flag words  $40-$4C
+;---------------------------------------------------------------------------
+;  Ten bytes carrying the whole of the firmware's state, touched only with
+;  bset/bclr/brset/brclr - never loaded as a byte.  Up to forty routines
+;  share one of them, so they are named for the area that dominates each.
+;  docs/state.md has the bit-by-bit map and how it was derived.
+;===========================================================================
+0040  drive_flags          ; bit 0 sled homing, 1 muted, 3 operation started,
+                           ;   4 calibration busy, 6 disc not ready,
+                           ;   7 TOC valid (first_track/last_track read it)
+0041  servo_flags          ; 0-2 GFS seen and its edge latch, 3-4 spindle
+                           ;   mode, 5 lead-out reached
+0042  seek_flags           ; 2 set by every command that starts a read or
+                           ;   seek, 3-7 owned by seek_execute/seek_settle
+0043  audio_flags          ; 0-1 play and mute state, 5-7 private to
+                           ;   audio_track_move
+0045  read_flags           ; 2-4 set by cmd_getq and cmd_readtoc,
+                           ;   6-7 by sector_seek_cmp2
+0046  sector_flags         ; 2-3 sector accepted, 6 set by cmd_setloc and
+                           ;   tested by cmd_play and cmd_reads - "a target
+                           ;   has been set"
+0048  sled_flags           ; 3-6 sled travel direction and clamping,
+                           ;   7 set by disc_spinup
+0049  op_flags             ; 0 set by nearly every command that starts an
+                           ;   operation; the rest pace the servo set-up
+004A  gain_flags           ; the auto-gain sequence's own state
+004C  subq_flags           ; 3-7, all set by subq_read or subq_decode
+
+; --- the tick scheduler's divider ----------------------------------------
+0060  tick_phase           ; incremented by task_tick; each later stage is
+                           ;   gated on a different bit, so stages run at
+                           ;   halving frequencies
+
+; --- countdown bytes, with the value each is loaded with -----------------
+005C  timer_subq           ; $64
+0062  timer_62             ; $40, $32, $0C, $04, $20
+0063  timer_63             ; $50, $01
+0064  timer_64             ; $32
+0066  timer_66
+0067  timer_speed          ; $9C
+0068  timer_68
+0069  timer_69             ; $C8, $64
+0070  timer_70             ; $7D
+0071  timer_71             ; $7D
+0072  timer_72             ; $BB
+0073  timer_73             ; $20
+0074  timer_74             ; $FA
+0075  timer_75             ; $4E
+0076  timer_76             ; $0B
+0077  timer_77             ; $12
+010E  timer_010E
+010F  timer_010F
+0229  timer_0229
+022A  timer_022A
+
+; --- argument block $88-$8D ----------------------------------------------
+; General-purpose scratch with three different readings.  Servo commands
+; use $88 and $89 (and $8A as a holding byte); MSF arithmetic treats
+; $88-$8A as one min:sec:frame value and $8B-$8D as the other; and
+; host_command_exec borrows $8B to count parameter bytes.
+008C  arg_b1
+008D  arg_b2
+008E  arg_tmp
+008F  arg_index
+01FD  msf_res_min          ; where msf_add and msf_sub leave their result
+01FE  msf_res_sec
+01FF  msf_res_frame
+
+; --- disc presence -------------------------------------------------------
+006A  disc_present         ; bit 0, tested by nineteen routines
+
+; --- level and gain working set ------------------------------------------
+; level_calc and the calibration routines scratch here; none of it outlives
+; the measurement that produced it.
+009E  level_tmp
+00A0  level_a0
+00A1  level_a1
+00A2  level_a2
+00A3  level_a3
+00A4  level_a4
+00A5  level_a5
+00A6  level_acc
+00A7  level_acc2
+00A8  level_a8
+00A9  level_a9
+00AA  level_aa
+00AC  level_ac
+00B6  dec_mode_shadow
+00B8  dec_b8
+00BB  drive_mode
+
+; --- odds and ends -------------------------------------------------------
+006E  filter_file          ; Setfilter's file, returned by GetParam
+006F  filter_chan          ; Setfilter's channel, returned by GetParam
+0079  misc_79
+007E  seek_dist_sec
+007F  seek_dist_frame
+0101  toc_entry_hi
+0106  toc_scratch0
+0107  toc_scratch1
+0108  toc_scratch2
+0109  toc_scratch3
+010A  toc_scratch4
+01C8  leadout_min          ; GetTD with track $00 returns these two
+01C9  leadout_sec
+01CA  leadout_frame
+01CB  seek_tgt_min         ; the seek target seek_progress measures against
+01CC  seek_tgt_sec
+01CD  seek_tgt_frame
+01D1  auth_rx1
+01D2  auth_rx2
+01D3  auth_rx3
+01DD  last_hdr_min         ; hdr_min/sec/frame saved by sector_msf_check
+01DE  last_hdr_sec
+01DF  last_hdr_frame
+01E4  cmd_param3
+01E5  cmd_param4
+01F8  resp_f8
+01F9  track_lo             ; the track range set_track_range stores
+01FA  track_hi
+0202  resp_buf2
+0224  save_224
+0225  save_225
+0226  option_flags         ; read with AND $40 and AND $04 by task_decoder
+0227  save_227
+0228  save_228
+0238  ext_buf0
+0239  ext_buf1
+023A  ext_buf2
+023B  ext_buf3
+023C  ext_buf4
+
+; --- the Test $20 reply: build date and version --------------------------
+109D  fw_year              ; BCD, reported by Test $20
+109E  fw_month
+109F  fw_day
+10A0  fw_version           ; $C2 here; $Dx marks a development unit
+
+42F3  bin_to_bcd           ; unreachable; the inverse of bcd_to_bin
+
+; --- strings the Test commands return -------------------------------------
+35EE  str_for_uc           ; "for U/C"
+35F5  str_servo_chip       ; "CXD2545Q"
+35FD  str_servo_chip2      ; "CXD2545Q" again
+3605  str_decoder_chip     ; "CXD1815Q"
+
+; --- constant tables ------------------------------------------------------
+1886  tbl_subq_masks       ; $80 $80 $40 $20 $0A $03 $02 $01 $01
+34F5  tbl_test_servo_cmd   ; the ten servo commands test_servo_raw can send
+43D9  tbl_jump_fwd         ; 9x9, [current minute][distance] -> jump count
+444A  tbl_jump_back        ; 9x9, the same for a backward seek
+39A1  str_note_europe      ; dead text
+39B8  str_note_japan       ; dead text
+4607  gain_restore_tracking   ; K23 then K07, both to the datasheet default
+01E9  dead_focus_arg       ; read by dead_servo_wait; nothing ever writes it
